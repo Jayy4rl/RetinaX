@@ -11,19 +11,22 @@ fn stake_unstake_and_withdraw_preserve_balances() {
     let mut harness = StakingTestHarness::new(&mut env, 0, 100);
     let staker = harness.create_staker(1_000);
 
+    let token = TokenClient::new(&harness.env.env, &harness.stake_token);
+    let before = token.balance(&staker);
+
     harness.stake(&staker, 600);
     assert_eq!(harness.user_staked(&staker), 600);
-    let before = TokenClient::new(&harness.env.env, &harness.stake_token).balance(&staker);
+    assert_eq!(token.balance(&staker), before - 600);
 
     let request_id = harness.request_unstake(&staker, 600);
     assert_eq!(harness.user_staked(&staker), 0);
+    // Unstaked tokens stay locked until the unbonding period has passed.
+    assert_eq!(token.balance(&staker), before - 600);
     harness.env.advance_time(100);
     harness.withdraw(&staker, request_id);
 
-    assert_eq!(
-        TokenClient::new(&harness.env.env, &harness.stake_token).balance(&staker),
-        before
-    );
+    // The full stake -> unstake -> withdraw round trip restores the balance.
+    assert_eq!(token.balance(&staker), before);
     assert!(harness.client.get_unstake_request(&request_id).withdrawn);
 }
 
