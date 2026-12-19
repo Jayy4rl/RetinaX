@@ -96,11 +96,11 @@ Expired and revoked records are never deleted. Expiry is derived from `expires_a
 
 ### 1. Grant
 
-Entry point: `grant_consent(patient, grantee, consent_type, duration_seconds)` in `contracts/vision_records/src/lib.rs`.
+Entry point: `grant_consent(patient, grantee, consent_type, duration_seconds)` in `contracts/vision_records/src/access_grants.rs`.
 
-1. The global circuit breaker must not be paused.
+1. Neither the global circuit breaker nor the `GNT_CNS` function pause may be active. Either returns `Paused`.
 2. `patient.require_auth()` must succeed.
-3. `duration_seconds` must be non-zero. Zero returns `InvalidInput`.
+3. `duration_seconds` must be between 1 and 157,680,000 seconds (5 years), checked by `validation::validate_duration`. Anything else returns `InvalidInput`.
 4. `expires_at = now + duration_seconds`, using a saturating add.
 5. The record is written under `(CONSENT, patient, grantee)`. It **replaces** any existing record for that pair, including a revoked one, so a new grant reinstates access.
 6. The storage TTL of the entry is extended.
@@ -120,6 +120,7 @@ Entry point: `grant_consent(patient, grantee, consent_type, duration_seconds)` i
 
 Entry point: `revoke_consent(patient, grantee)`.
 
+- Neither the global circuit breaker nor the `RVK_CNS` function pause may be active. Either returns `Paused`.
 - Requires `patient.require_auth()`.
 - Sets `revoked = true` and keeps the record for audit.
 - If no record exists for the pair, the call still succeeds and still emits a `CST_REV` event. Monitoring code should not treat the event as proof that a record existed.
@@ -140,7 +141,7 @@ There are two separate clocks. Keep them apart when reasoning about consent:
 Rules:
 
 - Consent validity is always decided by `expires_at`. Whether the storage entry still exists does not change that decision.
-- `duration_seconds` must be non-zero. `validation::validate_duration` in `contracts/vision_records/src/validation.rs` also caps durations at 157,680,000 seconds (5 years). **The `grant_consent` entry point does not call that helper today**, so the entry point accepts durations above 5 years. Treat the cap as intended behavior, not current enforcement.
+- `duration_seconds` must be non-zero and at most 157,680,000 seconds (5 years). `grant_consent` enforces both through `validation::validate_duration` in `contracts/vision_records/src/validation.rs`. There is no minimum beyond one second.
 - `ConsentManager` uses `expires = now + ttl` when a TTL is given, and treats `None` as no expiry. Its status is `Active` only when `now < expires`.
 
 ## 🔍 Filtering by Grantee and Subject

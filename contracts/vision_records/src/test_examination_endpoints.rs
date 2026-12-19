@@ -230,12 +230,14 @@ fn update_examination_versioned_emits_event_and_updates_data() {
     updated_va.uncorrected.left_eye = String::from_str(&env, "20/15");
 
     let changed_fields = Vec::new(&env);
-    let events_before = env.events().all().events().len();
+    // A new record starts at OCC version 1 (`init_record_version`), so the
+    // update must name that version or it is reported as a conflict.
+    let expected_version = client.get_record_version_stamp(&record_id).version;
 
-    let _outcome = client.update_examination_versioned(
+    let outcome = client.update_examination_versioned(
         &provider,
         &record_id,
-        &0,
+        &expected_version,
         &1,
         &updated_va,
         &iop(&env),
@@ -247,8 +249,14 @@ fn update_examination_versioned_emits_event_and_updates_data() {
         &changed_fields,
     );
 
-    let events_after = env.events().all().events().len();
-    assert!(events_after > events_before);
+    // `env.events().all()` holds only the events of the last top-level
+    // invocation, so capture the update's events before any further calls.
+    let update_events = env.events().all();
+    assert!(!update_events.events().is_empty());
+    assert!(matches!(
+        outcome,
+        retinax_common::concurrency::UpdateOutcome::Applied(_)
+    ));
 
     let exam = client.get_eye_examination(&provider, &record_id);
     assert_eq!(
@@ -289,8 +297,7 @@ fn update_examination_versioned_emits_event_and_updates_data() {
     let expected_data = ScVal::try_from_val(&env, &expected_data).unwrap();
     let amended_topic: Val = symbol_short!("AMENDED").into_val(&env);
     let amended_topic = ScVal::try_from_val(&env, &amended_topic).unwrap();
-    let emitted_events = env.events().all();
-    assert!(emitted_events.events().iter().any(|event| {
+    assert!(update_events.events().iter().any(|event| {
         let ContractEventBody::V0(body) = &event.body;
         body.topics.get(0) == Some(amended_topic.clone()) && body.data == expected_data
     }));

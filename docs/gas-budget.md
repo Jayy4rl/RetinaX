@@ -82,6 +82,11 @@ changing any of them.
    plus one examination read for each examination record, plus the grantee
    list. The page size is capped at `MAX_EXPORT_PAGE_SIZE` (50) in
    `src/portability.rs`. Measure the 50-record case before raising it.
+   Measured: 50 examination records need about 157 ledger entries, above the
+   100 a transaction may touch, so `export_patient_data_page` also stops a page
+   at `EXPORT_PAGE_ENTRY_BUDGET` (75 entries, 25 records). The offset-based
+   `export_patient_data` still filters the full record list on every call (two
+   reads per record) and has no such budget yet.
 
 Any change to an access-check path needs its own review, because the order and
 short-circuiting of those checks is part of the authorization logic.

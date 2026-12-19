@@ -497,6 +497,16 @@ impl VisionRecordsContract {
         }
     }
 
+    /// Every record ID of `patient`, archived and expired ones included. One
+    /// storage read, unlike `get_patient_records`, which reads two entries per
+    /// record to filter them.
+    pub(crate) fn patient_record_index(env: &Env, patient: Address) -> Vec<u64> {
+        env.storage()
+            .persistent()
+            .get(&(symbol_short!("PAT_REC"), patient))
+            .unwrap_or(Vec::new(env))
+    }
+
     pub(crate) fn get_record_raw(env: &Env, record_id: u64) -> Result<VisionRecord, ContractError> {
         let key = (symbol_short!("RECORD"), record_id);
         env.storage()
@@ -686,12 +696,7 @@ impl VisionRecordsContract {
     /// Get all records for a patient
     /// Archived records are left out; admins can list them with get_archived_records.
     pub fn get_patient_records(env: Env, patient: Address) -> Vec<u64> {
-        let key = (symbol_short!("PAT_REC"), patient);
-        let all: Vec<u64> = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .unwrap_or(Vec::new(&env));
+        let all = Self::patient_record_index(&env, patient);
         let mut active = Vec::new(&env);
         for id in all.iter() {
             if !archive::is_archived(&env, id) && !retention::is_record_expired(&env, id) {
@@ -884,9 +889,15 @@ impl VisionRecordsContract {
     ///
     /// The export is one linear sequence: the patient's records, then their prescriptions, then their access grants.
     /// `cursor` is an index into that sequence, and `limit` (capped at [`portability::MAX_EXPORT_PAGE_SIZE`]) is the
-    /// number of items one page carries. Each page is a complete FHIR bundle or CSV document for the items it holds.
+    /// most items one page carries. Each page is a complete FHIR bundle or CSV document for the items it holds.
     /// Start at `cursor = 0`, then follow `next_cursor` until it is `None`. Unlike `export_patient_data`, prescriptions
     /// and grants are paged too, so no list size makes the export fail.
+    ///
+    /// A page also ends early when its items would read more than
+    /// [`portability::EXPORT_PAGE_ENTRY_BUDGET`] ledger entries, so every page fits in one transaction: at most 25
+    /// records per page. The sequence holds every record ID of the patient, so `total` counts archived and expired
+    /// records too. Their slots are read but produce no row, which keeps the cost of a page independent of the
+    /// length of the patient's history.
     pub fn export_patient_data_page(
         env: Env,
         caller: Address,
@@ -911,7 +922,7 @@ impl VisionRecordsContract {
             return Err(ContractError::InvalidInput);
         }
 
-        let record_ids = Self::get_patient_records(env.clone(), patient.clone());
+        let record_ids = Self::patient_record_index(&env, patient.clone());
         let history = prescription::get_patient_history(&env, patient.clone());
         let grantees: Vec<Address> = env
             .storage()
@@ -926,16 +937,38 @@ impl VisionRecordsContract {
             return Err(ContractError::InvalidInput);
         }
 
-        let page_end = cursor.saturating_add(page_size).min(total);
+        let limit_end = cursor.saturating_add(page_size).min(total);
+        let now = env.ledger().timestamp();
+        let mut budget = portability::EXPORT_PAGE_ENTRY_BUDGET;
         let mut entries = alloc::vec::Vec::new();
         let mut prescriptions = alloc::vec::Vec::new();
         let mut grants = alloc::vec::Vec::new();
-        for index in cursor..page_end {
+        let mut page_end = cursor;
+        while page_end < limit_end {
+            let index = page_end;
+            let cost = if index < records_end {
+                portability::EXPORT_RECORD_ENTRY_COST
+            } else {
+                portability::EXPORT_LIST_ENTRY_COST
+            };
+            if cost > budget {
+                break;
+            }
+            budget -= cost;
+            page_end += 1;
+
             if index < records_end {
                 let Some(record_id) = record_ids.get(index) else {
                     continue;
                 };
+                // Same filter as `get_patient_records`, for this item only.
+                if archive::is_archived(&env, record_id) {
+                    continue;
+                }
                 let record = Self::get_record_raw(&env, record_id)?;
+                if record.retain_until.is_some_and(|expiry| now > expiry) {
+                    continue;
+                }
                 let exam = if matches!(record.record_type, RecordType::Examination) {
                     examination::get_examination(&env, record_id)
                 } else {
@@ -966,7 +999,7 @@ impl VisionRecordsContract {
             None
         };
         let export = portability::PatientExport {
-            now: env.ledger().timestamp(),
+            now,
             entries,
             prescriptions,
             grants,

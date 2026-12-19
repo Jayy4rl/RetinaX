@@ -238,8 +238,10 @@ mod tests {
         assert_eq!(validate_duration(157_680_000), Ok(()));
         assert_eq!(validate_duration(100_000), Ok(()));
 
-        // Too short
-        assert_eq!(validate_duration(3599), Err(ContractError::InvalidInput));
+        // Short grants are allowed; there is no one-hour minimum since
+        // 8aedaed. Only a zero-length grant is rejected.
+        assert_eq!(validate_duration(1), Ok(()));
+        assert_eq!(validate_duration(3599), Ok(()));
         assert_eq!(validate_duration(0), Err(ContractError::InvalidInput));
 
         // Too long

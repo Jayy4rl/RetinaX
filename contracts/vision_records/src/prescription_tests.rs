@@ -34,8 +34,13 @@ fn test_prescription_events_emission() {
     use soroban_sdk::{symbol_short, Address, Env, String};
     use retinax_common::state_machine::{self, LifecycleState, PrescriptionState, TransitionContext};
 
+    // The prescription helpers touch contract storage, so each step runs in
+    // the contract's context. `env.events().all()` reports the events of the
+    // last completed invocation only, so each step's events are counted
+    // after its own `as_contract` frame returns.
     let env = Env::default();
     env.mock_all_auths();
+    let contract_id = env.register(crate::VisionRecordsContract, ());
 
     let patient = Address::generate(&env);
     let provider = Address::generate(&env);
@@ -62,17 +67,21 @@ fn test_prescription_events_emission() {
         metadata_hash: String::from_str(&env, "hash123"),
     };
 
-    // 1. Save prescription
-    prescription::save_prescription(&env, &rx, Some(50));
+    // 1. Save prescription: created + state events.
+    env.as_contract(&contract_id, || {
+        prescription::save_prescription(&env, &rx, Some(50));
+    });
     assert_eq!(env.events().all().events().len(), 2);
 
-    // 2. Verify prescription
+    // 2. Verify prescription: one verification event.
     let verifier = Address::generate(&env);
-    let verified = prescription::verify_prescription(&env, 101, verifier.clone());
+    let verified = env.as_contract(&contract_id, || {
+        prescription::verify_prescription(&env, 101, verifier.clone())
+    });
     assert!(verified);
-    assert_eq!(env.events().all().events().len(), 3);
+    assert_eq!(env.events().all().events().len(), 1);
 
-    // 3. Transition prescription state Created -> Dispensed
+    // 3. Transition prescription state Created -> Dispensed: one event.
     let ctx = TransitionContext {
         actor: provider.clone(),
         actor_role: symbol_short!("PROV"),
@@ -81,12 +90,14 @@ fn test_prescription_events_emission() {
         expires_at: 2000,
         prerequisites_met: true,
     };
-    let transition_res = prescription::transition_prescription_state(
-        &env,
-        101,
-        LifecycleState::Prescription(PrescriptionState::Dispensed),
-        ctx,
-    );
+    let transition_res = env.as_contract(&contract_id, || {
+        prescription::transition_prescription_state(
+            &env,
+            101,
+            LifecycleState::Prescription(PrescriptionState::Dispensed),
+            ctx,
+        )
+    });
     assert!(transition_res.is_ok());
-    assert_eq!(env.events().all().events().len(), 4);
+    assert_eq!(env.events().all().events().len(), 1);
 }

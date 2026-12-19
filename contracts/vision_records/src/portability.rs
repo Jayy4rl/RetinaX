@@ -38,6 +38,22 @@ use crate::{AccessGrant, AccessLevel, RecordType, VisionRecord};
 /// fit in a single transaction's read budget. Callers page with `offset`.
 pub const MAX_EXPORT_PAGE_SIZE: u32 = 50;
 
+/// Ledger entries the items of one `export_patient_data_page` page may read.
+///
+/// A transaction may touch at most 100 ledger entries on the network, and the
+/// test environment enforces the same limit. The rest of the call (auth, rate
+/// limit, access checks and the three index lists) needs about ten, so the
+/// items get 75. A page ends early once the next item would exceed this
+/// budget; `next_cursor` then points at that item.
+pub const EXPORT_PAGE_ENTRY_BUDGET: u32 = 75;
+
+/// Entries one record item may read: its archive flag, the record and its
+/// examination. Charged for every record, so a page holds at most 25 records.
+pub const EXPORT_RECORD_ENTRY_COST: u32 = 3;
+
+/// Entries one prescription or access grant item reads.
+pub const EXPORT_LIST_ENTRY_COST: u32 = 1;
+
 /// Output format requested by the caller of `export_patient_data`.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
