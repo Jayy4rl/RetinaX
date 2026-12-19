@@ -71,7 +71,8 @@ The deadman switch protects keys from being locked forever if the vault owner be
    - This gives the owner time to check in and preserve custody.
 3. **Backward Compatibility & Migration**:
    - Vault records configured under prior versions default to `grace_period_secs = 0` automatically via `get_vault_record` and `get_grace_period`, requiring no manual storage migrations.
-   - Contracts can also explicitly migrate stored legacy records forward using `migrate_vault(env, owner)`.
+   - Contracts can also explicitly migrate stored legacy records forward using `migrate_vault(env, owner)`. It is idempotent: a record already in the current layout is left unchanged.
+   - The stored layout is detected from the raw map (legacy policies have no `grace_period_secs` field) before decoding. Reading a stored value as the wrong type traps instead of returning `None`, so trying one type and falling back to the other does not work on-chain.
 
 ---
 

@@ -475,3 +475,39 @@ fn test_legacy_vault_record_explicit_migration() {
     assert_eq!(retrieved.policy.grace_period_secs, 0);
     assert_eq!(vault.get_grace_period(&owner), 0);
 }
+
+/// `migrate_vault` is idempotent: on a record already in the current layout
+/// (freshly configured, or migrated earlier) it changes nothing. Reading the
+/// current record as `LegacyVaultRecord` used to trap here.
+#[test]
+fn test_migrate_vault_leaves_current_record_unchanged() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(1_000);
+
+    let (vault, identity, _admin, owner) = setup_vault(&env);
+    add_guardians(&env, &identity, &owner, 3);
+    let seed = BytesN::from_array(&env, &[21u8; 32]);
+    let data_ref = String::from_str(&env, "ipfs://current");
+    vault.configure_vault(&owner, &2, &3, &3, &3_600, &data_ref, &seed, &Some(600));
+
+    let before = vault.get_vault(&owner);
+    vault.migrate_vault(&owner);
+    vault.migrate_vault(&owner);
+    assert_eq!(vault.get_vault(&owner), before);
+    assert_eq!(vault.get_vault(&owner).policy.grace_period_secs, 600);
+}
+
+/// Migrating an owner with no vault is a no-op, and the vault stays missing.
+#[test]
+fn test_migrate_vault_without_record_is_noop() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (vault, _identity, _admin, owner) = setup_vault(&env);
+
+    vault.migrate_vault(&owner);
+    assert_eq!(
+        vault.try_get_vault(&owner),
+        Err(Ok(VaultError::VaultNotFound))
+    );
+}

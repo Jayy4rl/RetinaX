@@ -18,7 +18,7 @@ use identity::IdentityContractClient;
 use key_rotation::RotationEvent;
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, token, Address, BytesN, Env,
-    String, Symbol, Vec,
+    FromVal, IntoVal, Map, String, Symbol, Val, Vec,
 };
 
 const ADMIN: Symbol = symbol_short!("ADMIN");
@@ -374,27 +374,11 @@ impl VaultContract {
         0
     }
 
+    /// Rewrite a pre-grace-period `LegacyVaultRecord` in the current layout.
+    /// A record that is already current is left untouched, so the call is
+    /// idempotent.
     pub fn migrate_vault(env: Env, owner: Address) -> Result<(), VaultError> {
-        if let Some(legacy) = env
-            .storage()
-            .persistent()
-            .get::<_, common::LegacyVaultRecord>(&(VAULT, owner.clone()))
-        {
-            let modern = VaultRecord {
-                owner: legacy.owner.clone(),
-                epoch: legacy.epoch,
-                policy: VaultPolicy {
-                    threshold: legacy.policy.threshold,
-                    shard_count: legacy.policy.shard_count,
-                    emergency_threshold: legacy.policy.emergency_threshold,
-                    inactivity_timeout_secs: legacy.policy.inactivity_timeout_secs,
-                    grace_period_secs: 0,
-                },
-                data_ref_hash: legacy.data_ref_hash,
-                created_at: legacy.created_at,
-                last_activity_at: legacy.last_activity_at,
-                deadman_release_at: legacy.deadman_release_at,
-            };
+        if let Some((modern, true)) = Self::load_vault_record(&env, &owner) {
             env.storage()
                 .persistent()
                 .set(&(VAULT, owner.clone()), &modern);
@@ -410,19 +394,27 @@ impl VaultContract {
     }
 
     pub fn get_vault_record(env: &Env, owner: &Address) -> Result<VaultRecord, VaultError> {
-        if let Some(record) = env
-            .storage()
-            .persistent()
-            .get::<_, VaultRecord>(&(VAULT, owner.clone()))
-        {
-            return Ok(record);
+        Self::load_vault_record(env, owner)
+            .map(|(record, _)| record)
+            .ok_or(VaultError::VaultNotFound)
+    }
+
+    /// Load the vault stored for `owner`, upgrading a `LegacyVaultRecord` in
+    /// memory. The flag is `true` when the stored record is legacy.
+    ///
+    /// Storage `get` traps, rather than returning `None`, when the stored value
+    /// does not match the requested type. The layout is therefore read from the
+    /// raw map first: legacy policies have no `grace_period_secs` field.
+    fn load_vault_record(env: &Env, owner: &Address) -> Option<(VaultRecord, bool)> {
+        let raw: Map<Symbol, Val> = env.storage().persistent().get(&(VAULT, owner.clone()))?;
+        let policy: Map<Symbol, Val> = raw.get(Symbol::new(env, "policy"))?.into_val(env);
+        if policy.contains_key(Symbol::new(env, "grace_period_secs")) {
+            return Some((VaultRecord::from_val(env, &raw.to_val()), false));
         }
-        if let Some(legacy) = env
-            .storage()
-            .persistent()
-            .get::<_, common::LegacyVaultRecord>(&(VAULT, owner.clone()))
-        {
-            return Ok(VaultRecord {
+
+        let legacy = common::LegacyVaultRecord::from_val(env, &raw.to_val());
+        Some((
+            VaultRecord {
                 owner: legacy.owner,
                 epoch: legacy.epoch,
                 policy: VaultPolicy {
@@ -436,9 +428,9 @@ impl VaultContract {
                 created_at: legacy.created_at,
                 last_activity_at: legacy.last_activity_at,
                 deadman_release_at: legacy.deadman_release_at,
-            });
-        }
-        Err(VaultError::VaultNotFound)
+            },
+            true,
+        ))
     }
 
     // ── Multi-asset accounting ─────────────────────────────────────────────
