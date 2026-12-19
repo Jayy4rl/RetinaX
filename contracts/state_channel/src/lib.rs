@@ -143,7 +143,11 @@ impl StateChannelContract {
         channel::rebalance(&env, channel_id, new_capacity, patient_sig, provider_sig)
     }
 
-    /// Return the accumulated penalty for fraudulent dispute submissions.
+    /// Return the penalty recorded against a channel's fraud-proof submissions.
+    ///
+    /// Kept for API compatibility. Stale or replayed proofs are rejected with
+    /// `InvalidNonce`, and Soroban rolls back the writes of a failed call, so
+    /// no penalty is ever recorded and this always returns 0.
     pub fn get_fraud_penalty(env: Env, channel_id: u64) -> u64 {
         env.storage()
             .persistent()

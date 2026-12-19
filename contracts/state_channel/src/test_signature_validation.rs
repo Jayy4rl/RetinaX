@@ -76,7 +76,12 @@ fn test_wrong_party_signature_cannot_close_channel() {
 }
 
 /// A previously accepted state must not be accepted again. The fraud-proof
-/// path enforces `nonce > channel.nonce` and charges a penalty on replay.
+/// path enforces `nonce > channel.nonce`, and a rejected replay leaves the
+/// channel untouched.
+///
+/// The replay is not penalized: Soroban rolls back every storage write of a
+/// call that returns an error, so the penalty this test used to expect could
+/// never persist alongside `Err(InvalidNonce)`.
 #[test]
 fn test_replayed_state_signature_is_rejected_and_penalized() {
     let env = Env::default();
@@ -86,12 +91,23 @@ fn test_replayed_state_signature_is_rejected_and_penalized() {
     let sig = BytesN::from_array(&env, &[7u8; 64]);
     client.submit_fraud_proof(&channel_id, &5, &600, &sig);
 
-    // Replay the exact same signed state.
+    // Replay the exact same signed state, then an older one.
     assert_eq!(
         client.try_submit_fraud_proof(&channel_id, &5, &600, &sig),
         Err(Ok(CommonError::InvalidNonce))
     );
-    assert_eq!(client.get_fraud_penalty(&channel_id), 100); // 10% of 1_000
+    assert_eq!(
+        client.try_submit_fraud_proof(&channel_id, &4, &900, &sig),
+        Err(Ok(CommonError::InvalidNonce))
+    );
+    assert_eq!(client.get_fraud_penalty(&channel_id), 0);
+
+    // The accepted state still stands: a fresh nonce must beat 5, not 4.
+    assert_eq!(
+        client.try_submit_fraud_proof(&channel_id, &5, &100, &sig),
+        Err(Ok(CommonError::InvalidNonce))
+    );
+    client.submit_fraud_proof(&channel_id, &6, &700, &sig);
 }
 
 /// Nonces for channel updates must be strictly monotonic: equal, stale and
