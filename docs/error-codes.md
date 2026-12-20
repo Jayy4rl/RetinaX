@@ -126,6 +126,17 @@ Contract-specific codes belong to their executing contract and should be matched
 
 `StakingUnavailable` is returned when the configured staking contract is missing or a `get_staked` / `get_stake_age` call to it fails.
 
+### Emergency pause and timelock expiry codes
+
+| Contract | Code | Name | Meaning |
+|---:|---:|---|---|
+| `treasury` (`ContractError`) | 24 | `Paused` | Fund-moving call made while the contract is paused |
+| `vault` (`VaultError`) | 16 | `Paused` | Key or fund operation made while the contract is paused |
+| `key_manager` (`ContractError`) | 16 | `Paused` | Key creation, use, rotation or recovery made while paused |
+| `timelock` (`TimelockError`) | 8 | `Expired` | `execute_tx` after `execute_after + grace_period` |
+| `timelock` (`TimelockError`) | 9 | `NotExpired` | `expire_tx` on a transaction that can still execute |
+| `timelock` (`TimelockError`) | 10 | `InvalidGracePeriod` | `set_grace_period(0)` |
+
 ### Other Contract Errors
 
 Other contract crates define their own `#[contracterror]` enums, including `audit`, `key_manager`, `staking`, `treasury`, `timelock`, `identity`, `zk_verifier`, `zk_voting`, `ai_integration`, `fhir`, `cross_chain`, `analytics`, `emr_bridge`, `vault`, `metering`, `orchestrator`, `events`, and `compliance`. Source enum declarations are the authoritative inventory while this reference is expanded; locate declarations with:
