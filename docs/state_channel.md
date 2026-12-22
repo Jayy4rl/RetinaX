@@ -38,7 +38,7 @@ Both public keys are chosen by whoever opens the channel, so the provider should
   |      * settle() is REJECTED with ChallengePeriodActive.
   |      * Counterparty may call submit_fraud_proof(higher_nonce, balance, sig)
   |        -> If nonce > current_nonce: overrides stale state.
-  |        -> If nonce <= current_nonce: penalized with capacity deduction.
+  |        -> If nonce <= current_nonce: rejected with InvalidNonce, state unchanged.
   |
   v (now >= challenge_end)
 [Dispute Window Expired]
@@ -62,7 +62,7 @@ Both public keys are chosen by whoever opens the channel, so the provider should
 ### What Does a Fraud Proof Do During the Window?
 - If the closing party submitted a stale state (e.g. earlier nonce), the honest counterparty calls `submit_fraud_proof` within the dispute window.
 - If `nonce > channel.nonce`: the contract replaces the stale state with the submitted higher nonce and balance.
-- If an invalid or older state (`nonce <= channel.nonce`) is submitted as a dispute, the submitter is assessed a fraud penalty (`FRD_PEN`) deducted from their stake.
+- If an invalid or older state (`nonce <= channel.nonce`) is submitted as a dispute, the call fails with `CommonError::InvalidNonce` and the channel is unchanged. No fraud penalty is recorded: Soroban rolls back every storage write of a call that returns an error, so a penalty written on the rejection path could never persist. `get_fraud_penalty` is kept for compatibility and returns 0.
 - After `challenge_end`, calls to `submit_fraud_proof` are rejected with `CommonError::InvalidChannelState`.
 
 ### Guaranteed Liveness (Funds Never Locked Forever)

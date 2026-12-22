@@ -137,9 +137,15 @@ fn test_approvals_are_guardian_and_owner_scoped() {
     let data_ref = String::from_str(&env, "ipfs://scoped");
     vault.configure_vault(&owner, &2, &3, &3, &3_600, &data_ref, &seed, &None);
 
-    // A second owner with completely different guardians.
+    // A second owner with completely different guardians, registered in the
+    // same identity contract the vault reads. `initialize` is one-shot (a
+    // second call returns `AlreadyInitialized`), and outside of recovery the
+    // identity contract has no entry point that activates another owner, so
+    // activate this one with the contract's own `set_owner_active` helper.
     let other_owner = Address::generate(&env);
-    identity.initialize(&other_owner);
+    env.as_contract(&identity.address, || {
+        identity::recovery::set_owner_active(&env, &other_owner);
+    });
     add_guardians(&env, &identity, &other_owner, 3);
     vault.configure_vault(&other_owner, &2, &3, &3, &3_600, &data_ref, &seed, &None);
 
@@ -149,8 +155,11 @@ fn test_approvals_are_guardian_and_owner_scoped() {
         Err(Ok(VaultError::Unauthorized))
     );
 
-    // An approval for owner A does not help owner B reach quorum.
-    vault.submit_emergency_approval(&guardians[0], &owner);
+    // A full quorum of approvals for owner A (emergency threshold 3) does not
+    // help owner B reach quorum, but does let owner A reconstruct.
+    for guardian in &guardians {
+        vault.submit_emergency_approval(guardian, &owner);
+    }
     assert_eq!(
         vault.try_emergency_reconstruct(&other_owner),
         Err(Ok(VaultError::EmergencyThresholdNotMet))

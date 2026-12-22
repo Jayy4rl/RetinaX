@@ -5,8 +5,8 @@
 use super::{
     examination::{OptPhysicalMeasurement, PhysicalMeasurement},
     portability::{iso8601, PortabilityFormat},
-    AccessLevel, ContractError, IntraocularPressure, OptFundusPhotography, OptRetinalImaging,
-    OptVisualField, RecordType, Role, SlitLampFindings, VisionRecordsContract,
+    AccessLevel, ConsentType, ContractError, IntraocularPressure, OptFundusPhotography,
+    OptRetinalImaging, OptVisualField, RecordType, Role, SlitLampFindings, VisionRecordsContract,
     VisionRecordsContractClient, VisualAcuity,
 };
 use soroban_sdk::{
@@ -192,6 +192,14 @@ fn grantee_with_active_grant_can_export_and_grant_reads_as_active() {
 
     client.grant_access(&patient, &patient, &grantee, &AccessLevel::Read, &3600);
 
+    // `check_access` requires both an access grant and an active consent, so
+    // a grant on its own does not let the grantee export.
+    assert_eq!(
+        client.try_export_patient_data(&grantee, &patient, &PortabilityFormat::FhirJson, &0, &50),
+        Err(Ok(ContractError::AccessDenied))
+    );
+    client.grant_consent(&patient, &grantee, &ConsentType::Sharing, &3600);
+
     let bytes =
         client.export_patient_data(&grantee, &patient, &PortabilityFormat::FhirJson, &0, &50);
     let text = bytes_to_text(&bytes);
@@ -226,20 +234,24 @@ fn cursor_export_pages_over_one_hundred_and_twenty_records() {
         add_examination(&env, &client, &provider, &patient);
     }
 
+    // Each examination record reads three ledger entries, so a page carries
+    // at most 25 of them even when 50 are asked for: 50 would need ~150 of
+    // the 100 entries one transaction may touch. The test environment
+    // enforces that limit, so every page below also proves it fits.
     let iop_row = "Intraocular pressure left eye";
     let mut cursor = Some(0u32);
-    let mut pages = 0;
+    let mut starts = alloc::vec::Vec::new();
     let mut rows = 0;
     while let Some(at) = cursor {
         let page =
             client.export_patient_data_page(&patient, &patient, &PortabilityFormat::Csv, &at, &50);
         assert_eq!(page.total, 120);
         rows += bytes_to_text(&page.data).matches(iop_row).count();
-        pages += 1;
+        starts.push(at);
         cursor = page.next_cursor;
     }
 
-    assert_eq!(pages, 3);
+    assert_eq!(starts, [0, 25, 50, 75, 100]);
     assert_eq!(rows, 120);
 }
 
@@ -308,4 +320,53 @@ fn iso8601_formats_known_timestamps() {
     assert_eq!(iso8601(0), "1970-01-01T00:00:00Z");
     assert_eq!(iso8601(951_782_400), "2000-02-29T00:00:00Z");
     assert_eq!(iso8601(1_704_067_200), "2024-01-01T00:00:00Z");
+}
+
+#[test]
+fn cursor_export_skips_archived_records_but_keeps_their_slot() {
+    let (env, client, admin) = setup();
+    let patient = register_user(&env, &client, &admin, Role::Patient, "Patient");
+    let provider = register_user(&env, &client, &admin, Role::Optometrist, "Provider");
+    let first = add_examination(&env, &client, &provider, &patient);
+    add_examination(&env, &client, &provider, &patient);
+    add_examination(&env, &client, &provider, &patient);
+    client.archive_record(&admin, &first, &String::from_str(&env, "duplicate"));
+
+    // The sequence keeps one slot per record ID so cursors stay stable and a
+    // page never has to scan the whole history; the archived slot is empty.
+    let page =
+        client.export_patient_data_page(&patient, &patient, &PortabilityFormat::Csv, &0, &50);
+    assert_eq!(page.total, 3);
+    assert_eq!(page.next_cursor, None);
+    let text = bytes_to_text(&page.data);
+    assert_eq!(text.matches("Intraocular pressure left eye").count(), 2);
+}
+
+#[test]
+fn grantee_cursor_export_of_a_full_page_fits_in_one_transaction() {
+    let (env, client, admin) = setup();
+    let patient = register_user(&env, &client, &admin, Role::Patient, "Patient");
+    let provider = register_user(&env, &client, &admin, Role::Optometrist, "Provider");
+    let grantee = Address::generate(&env);
+    // Grant before the records exist: `grant_access` writes a lineage edge
+    // per existing record, which on its own exceeds the write limit for a
+    // history this long (a separate issue from the export path).
+    client.grant_access(&patient, &patient, &grantee, &AccessLevel::Read, &3600);
+    client.grant_consent(&patient, &grantee, &ConsentType::Sharing, &3600);
+    for _ in 0..30 {
+        add_examination(&env, &client, &provider, &patient);
+    }
+
+    // A grantee pays for the consent, grant and ABAC checks on top of the
+    // 25 records; the test environment fails the call if the page exceeds
+    // the per-transaction ledger entry limit.
+    let page =
+        client.export_patient_data_page(&grantee, &patient, &PortabilityFormat::Csv, &0, &50);
+    assert_eq!(page.next_cursor, Some(25));
+    assert_eq!(
+        bytes_to_text(&page.data)
+            .matches("Intraocular pressure left eye")
+            .count(),
+        25
+    );
 }

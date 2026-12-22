@@ -439,6 +439,8 @@ impl VisionRecordsContract {
         if !is_admin && !is_super_admin {
             return Self::unauthorized(&env, &caller, "demote_admin", "SuperAdmin");
         }
+        // Clear the tier itself: untracking alone left every privilege intact.
+        admin_tiers::remove_admin_tier(&env, &target);
         admin_tiers::untrack_admin(&env, &target);
         Ok(())
     }

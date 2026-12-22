@@ -313,11 +313,12 @@ impl VisionRecordsContract {
         consent_type: ConsentType,
         duration_seconds: u64,
     ) -> Result<(), ContractError> {
-        circuit_breaker::require_not_paused(&env, &circuit_breaker::PauseScope::Global)?;
+        circuit_breaker::require_not_paused(
+            &env,
+            &circuit_breaker::PauseScope::Function(symbol_short!("GNT_CNS")),
+        )?;
         patient.require_auth();
-        if duration_seconds == 0 {
-            return Err(ContractError::InvalidInput);
-        }
+        validation::validate_duration(duration_seconds)?;
         let now = env.ledger().timestamp();
         let expires_at = now.saturating_add(duration_seconds);
         let consent = ConsentGrant {
@@ -364,7 +365,10 @@ impl VisionRecordsContract {
         patient: Address,
         grantee: Address,
     ) -> Result<(), ContractError> {
-        circuit_breaker::require_not_paused(&env, &circuit_breaker::PauseScope::Global)?;
+        circuit_breaker::require_not_paused(
+            &env,
+            &circuit_breaker::PauseScope::Function(symbol_short!("RVK_CNS")),
+        )?;
         patient.require_auth();
         let key = consent_key(&patient, &grantee);
         let now = env.ledger().timestamp();

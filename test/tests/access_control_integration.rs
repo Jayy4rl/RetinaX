@@ -17,7 +17,8 @@
 extern crate std;
 
 use access_control::{
-    AccessControlContract, AccessControlContractClient, Permission as AcPermission, Role as AcRole,
+    AccessControlContract, AccessControlContractClient, AccessControlError,
+    Permission as AcPermission, Role as AcRole,
 };
 use soroban_sdk::{
     testutils::{Address as _, Ledger as _},
@@ -238,6 +239,20 @@ fn test_permission_cascading_and_custom_permissions() {
         f.vr_client
             .check_permission(&staff, &VrPermission::WriteRecord),
         "Custom permission grant must cascade to VisionRecords"
+    );
+
+    // `assign_role` refuses to overwrite an existing assignment
+    // (`AlreadyExists`), so a role change is a revoke followed by an assign.
+    assert_eq!(
+        f.ac_client
+            .try_assign_role(&f.admin, &staff, &AcRole::Admin, &expires_at),
+        Err(Ok(AccessControlError::AlreadyExists))
+    );
+    f.ac_client.revoke_role(&f.admin, &staff);
+    assert!(
+        !f.vr_client
+            .check_permission(&staff, &VrPermission::ManageUsers),
+        "Revoking the role must cascade to VisionRecords"
     );
 
     // Role upgrade from Staff to Admin cascades all admin permissions

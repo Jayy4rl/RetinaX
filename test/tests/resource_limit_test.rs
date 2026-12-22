@@ -135,27 +135,20 @@ fn test_resource_consumption_scales_with_batch_size() {
         &String::from_str(&env, "sha256:ghi"),
     );
 
+    // The test budget is reset before every top-level contract invocation,
+    // so it only ever reflects the most recent call. Measure each query on
+    // its own and sum them: reading the budget once after three calls would
+    // report the cost of the last call only.
+    let measure = |id: u32| {
+        let _provider = client.get_provider(&id);
+        env.cost_estimate().budget().cpu_instruction_cost()
+    };
+
     // Measure single provider query
-    #[allow(deprecated)]
-    env.budget().reset_default();
-    let cpu_before_single = env.budget().cpu_instruction_cost();
-
-    let _provider1 = client.get_provider(&1);
-
-    let cpu_after_single = env.budget().cpu_instruction_cost();
-    let cpu_single = cpu_after_single.saturating_sub(cpu_before_single);
+    let cpu_single = measure(1);
 
     // Measure multiple provider queries
-    #[allow(deprecated)]
-    env.budget().reset_default();
-    let cpu_before_batch = env.budget().cpu_instruction_cost();
-
-    let _p1 = client.get_provider(&1);
-    let _p2 = client.get_provider(&2);
-    let _p3 = client.get_provider(&3);
-
-    let cpu_after_batch = env.budget().cpu_instruction_cost();
-    let cpu_batch = cpu_after_batch.saturating_sub(cpu_before_batch);
+    let cpu_batch = measure(1) + measure(2) + measure(3);
 
     // Batch should consume more than single (roughly 3x, with some overhead)
     assert!(cpu_batch > cpu_single, "Batch should consume more CPU");

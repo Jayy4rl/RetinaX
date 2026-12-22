@@ -14,6 +14,7 @@ use soroban_sdk::Env;
 #[test]
 fn test_initialize() {
     let env = Env::default();
+    env.mock_all_auths();
     let contract_id = env.register(VisionRecordsContract, ());
     let client = VisionRecordsContractClient::new(&env, &contract_id);
 
@@ -28,6 +29,11 @@ fn test_initialize() {
     // INIT event explicitly instead.
     // assert!(!env.events().all().events().is_empty());
     // assert!(found_init, "Expected INIT event was not published");
+
+    // Rate limiting: at most two calls per address per 60-second window.
+    // This setup was lost when an old merge folded the rate-limit test into
+    // this one (0b47d91 / 2be8b1c); the assertions below depend on it.
+    client.set_rate_limit_config(&admin, &2, &60, &0u64);
 
     let patient = Address::generate(&env);
     let provider = Address::generate(&env);

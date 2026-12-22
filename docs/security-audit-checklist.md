@@ -137,7 +137,7 @@ This checklist covers all public functions across the RetinaX healthcare data co
 | vision_records | `grant_access`, `grant_record_access` | validate_duration (min/max bounds) |
 | vision_records | `set_rate_limit_config` | Reject 0/0 |
 | vision_records | `add_records`, `grant_access_batch` | Non-empty list |
-| vision_records | `grant_consent` | duration_seconds != 0 |
+| vision_records | `grant_consent` | 0 < duration_seconds <= 157,680,000 (5 years) |
 | vision_records | Prescription / profile | Role and profile existence checks |
 | zk_verifier | `verify_access` | validate_request: non-empty public_inputs, len ≤ MAX_PUBLIC_INPUTS, degenerate proof checks |
 | zk_verifier | Proof components | validate_proof_components (zeroed, 0xFF, malformed G1/G2) |

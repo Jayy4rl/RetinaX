@@ -162,11 +162,16 @@ fn test_over_withdraw_equivalent_is_rejected() {
     );
 }
 
-/// The vault crate has no token amounts today. These checks document the
-/// checked-arithmetic semantics that any future deposit/withdraw
-/// implementation must satisfy under `overflow-checks = true`: zero is a
-/// valid amount, `i128::MAX` plus one overflows, repeated max deposits
-/// overflow, and over-withdrawing underflows.
+/// Vault balances are `i128`. These checks document the checked-arithmetic
+/// semantics the accounting module relies on under `overflow-checks = true`:
+/// zero is a valid amount, `i128::MAX` plus one overflows, and repeated max
+/// deposits overflow.
+///
+/// `i128` is signed, so `checked_sub` does not stop at zero: over-withdrawing
+/// yields a negative balance rather than `None`. That is why `withdraw`
+/// compares the amount with the balance before subtracting, and `deposit`
+/// rejects non-positive amounts (both covered in `multi_asset_tests.rs`).
+/// Only the bottom of the type, `i128::MIN`, underflows.
 #[test]
 fn test_i128_amount_boundaries() {
     let zero = 0i128;
@@ -174,13 +179,18 @@ fn test_i128_amount_boundaries() {
 
     assert_eq!(zero.checked_add(zero), Some(0));
     assert_eq!(max.checked_add(1), None);
-    assert_eq!(zero.checked_sub(1), None);
     assert_eq!(max.checked_sub(max), Some(0));
 
     let after_first_deposit = zero.checked_add(max).unwrap();
     assert_eq!(after_first_deposit.checked_add(max), None);
 
+    // Subtracting past zero is not caught by checked arithmetic.
+    assert_eq!(zero.checked_sub(1), Some(-1));
     let balance = 100i128;
-    assert_eq!(balance.checked_sub(101), None);
+    assert_eq!(balance.checked_sub(101), Some(-1));
     assert_eq!(balance.checked_sub(100), Some(0));
+
+    // Only the bottom of the signed range underflows.
+    assert_eq!(i128::MIN.checked_sub(1), None);
+    assert_eq!(zero.checked_sub(i128::MIN), None);
 }

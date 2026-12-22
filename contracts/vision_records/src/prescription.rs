@@ -167,24 +167,10 @@ pub fn save_prescription(env: &Env, prescription: &Prescription, exam_record_id:
         );
     }
 
-    if let Err(_e) = state_machine::apply_transition(
-        env,
-        0,
-        &EntityKind::Prescription,
-        prescription.id,
-        LifecycleState::Prescription(state_machine::PrescriptionState::Created),
-        TransitionContext {
-            actor: prescription.provider.clone(),
-            actor_role: soroban_sdk::symbol_short!("PROV"),
-            now: env.ledger().timestamp(),
-            retention_until: 0,
-            expires_at: prescription.expires_at,
-            prerequisites_met: true,
-        },
-    ) {
-        return;
-    }
-
+    // A new prescription is already in its initial `Created` state
+    // (`state_machine::default_state`). Applying a `Created -> Created`
+    // transition here always failed with `InvalidTransition`, which returned
+    // early and skipped both events below.
     crate::events::publish_prescription_created(
         env,
         prescription.id,

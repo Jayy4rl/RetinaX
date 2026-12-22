@@ -57,12 +57,21 @@ ExportPage { data: Bytes, next_cursor: Option<u32>, total: u32 }
 
 - The export is one sequence: the patient's records, then their prescriptions,
   then their access grants. `cursor` is an index into that sequence.
-- `limit` is capped at 50 items per page. Start at `cursor = 0` and follow
+- `limit` is capped at 50 items per page. A page also ends early once its
+  items would read more than `EXPORT_PAGE_ENTRY_BUDGET` (75) ledger entries, so
+  every page fits in one transaction (at most 100 entries on the network). A
+  record costs 3 entries (archive flag, record, examination) and a
+  prescription or grant 1, so a page holds at most 25 records. Clients must
+  not assume a page holds `limit` items: start at `cursor = 0` and follow
   `next_cursor` until it is `None`. Each page's `data` is a complete FHIR bundle
   or CSV document for the items it holds, so concatenate pages on the client
   side rather than parsing them as one document.
-- `total` is the number of items, so a client can show progress. A cursor past
-  `total` returns `InvalidInput`. A `limit` of 0 also returns `InvalidInput`.
+- `total` is the number of items, so a client can show progress. It counts
+  every record ID of the patient, archived and expired ones included: those
+  slots are read but produce no row. This keeps the cost of a page independent
+  of the length of the patient's history and keeps cursors stable when a
+  record is archived between pages. A cursor past `total` returns
+  `InvalidInput`. A `limit` of 0 also returns `InvalidInput`.
 - Authorisation is the same as `export_patient_data`.
 
 ### FHIR mapping
