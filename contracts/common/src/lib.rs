@@ -39,6 +39,7 @@ pub mod concurrency;
 pub mod conflict_resolver;
 #[cfg(feature = "std")]
 pub mod consent;
+pub mod hardening_592_595_601_602;
 pub mod keys;
 /// On-chain DAG provenance data model and storage primitives.
 /// Feature-gated: only compiled when the `provenance` feature is enabled.
