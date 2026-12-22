@@ -127,6 +127,11 @@ const AUDIT: Symbol = symbol_short!("AUDIT");
 /// Recovery cooldown period: 24 hours in seconds
 const RECOVERY_COOLDOWN: u64 = 86_400;
 
+// #602: conservative default per-key rate limit (requests per 60s window).
+// Operators can override this through the key policy.
+const DEFAULT_RATE_LIMIT_MAX: u64 = 60;
+const DEFAULT_RATE_LIMIT_WINDOW_SECONDS: u64 = 60;
+
 /// Functional category and cryptographic purpose of a managed key.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
