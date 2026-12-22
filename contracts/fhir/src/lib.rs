@@ -9,6 +9,8 @@ pub mod types;
 pub mod validation;
 pub use types::FhirError;
 use types::{
+    AllergyIntolerance, DiagnosticReport, Gender, MedicationRequest, MinimalPatient, Observation,
+    ObservationStatus, Patient,
     AllergyIntolerance, Appointment, DiagnosticReport, Gender, MedicationRequest, MinimalPatient,
     Observation, ObservationStatus, Patient,
 };

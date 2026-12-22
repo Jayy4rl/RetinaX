@@ -10,6 +10,7 @@
 
 use super::types::{
     AllergyClinicalStatus, AllergyIntolerance, AllergyIntoleranceCategory,
+    AllergyVerificationStatus, FhirError, MedicationRequest, MedicationRequestIntent, Observation,
     AllergyVerificationStatus, Appointment, AppointmentStatus, FhirError, MedicationRequest,
     MedicationRequestIntent, Observation,
 };
