@@ -60,6 +60,23 @@
   const DEFAULT_TITLE = 'Prescriptions';
 
   /**
+   * Translate through window.RetinaXI18n when the loader is present; otherwise use the
+   * English fallback. `{name}` placeholders are filled from `vars` in both cases.
+   */
+  function tr(key, fallback, vars) {
+    const i18n = typeof self !== 'undefined' ? self.RetinaXI18n : undefined;
+    const text = i18n && typeof i18n.t === 'function' ? i18n.t(key, vars, fallback) : fallback;
+    return String(text).replace(/\{(\w+)\}/g, function (match, name) {
+      return vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+    });
+  }
+
+  /** Translate and escape for insertion into an HTML template. */
+  function trh(key, fallback, vars) {
+    return escHtml(tr(key, fallback, vars));
+  }
+
+  /**
    * Lens type display map.
    * The issue requires SingleVision, Bifocal, Progressive and ContactLens.
    * The clinical_records LensType enum currently exposes Glasses and
@@ -67,22 +84,27 @@
    */
   const LENS_TYPES = {
     singlevision: {
+      key: 'singleVision',
       label: 'Single Vision',
       cls: 'prescription-list__lens--single-vision',
     },
     glasses: {
+      key: 'singleVision',
       label: 'Single Vision',
       cls: 'prescription-list__lens--single-vision',
     },
     bifocal: {
+      key: 'bifocal',
       label: 'Bifocal',
       cls: 'prescription-list__lens--bifocal',
     },
     progressive: {
+      key: 'progressive',
       label: 'Progressive',
       cls: 'prescription-list__lens--progressive',
     },
     contactlens: {
+      key: 'contactLens',
       label: 'Contact Lens',
       cls: 'prescription-list__lens--contact-lens',
     },
@@ -130,9 +152,12 @@
   function normalizeLensType(value) {
     const raw = value === null || value === undefined ? '' : String(value);
     const key = raw.replace(/[\s_-]+/g, '').toLowerCase();
-    if (LENS_TYPES[key]) return LENS_TYPES[key];
+    const known = LENS_TYPES[key];
+    if (known) {
+      return { label: tr('components.rx.lens.' + known.key, known.label), cls: known.cls };
+    }
     return {
-      label: raw || 'Unspecified',
+      label: raw || tr('components.rx.lens.unspecified', 'Unspecified'),
       cls: 'prescription-list__lens--unknown',
     };
   }
@@ -144,7 +169,11 @@
    */
   function renderValue(value) {
     if (value === null || value === undefined || value === '') {
-      return '<span class="prescription-list__value--empty" aria-label="Not recorded">&mdash;</span>';
+      return (
+        '<span class="prescription-list__value--empty" aria-label="' +
+        trh('components.rx.notRecorded', 'Not recorded') +
+        '">&mdash;</span>'
+      );
     }
     return escHtml(value);
   }
@@ -186,27 +215,27 @@
     const leftEye = rx.left_eye || rx.leftEye || {};
 
     return `
-      <article class="prescription-list__item" aria-label="Prescription ${escHtml(id)}">
+      <article class="prescription-list__item" aria-label="${trh('components.rx.itemLabel', 'Prescription {id}', { id })}">
         <header class="prescription-list__item-header">
-          <span class="prescription-list__rx-id">Rx #${escHtml(id)}</span>
+          <span class="prescription-list__rx-id">${trh('components.rx.rxId', 'Rx #{id}', { id })}</span>
           <span class="prescription-list__lens ${lens.cls}">${escHtml(lens.label)}</span>
         </header>
         <div class="prescription-list__table-wrap">
           <table class="prescription-list__table">
-            <caption class="prescription-list__caption">Prescription values by eye</caption>
+            <caption class="prescription-list__caption">${trh('components.rx.caption', 'Prescription values by eye')}</caption>
             <thead>
               <tr>
-                <th scope="col">Eye</th>
-                <th scope="col">Sphere (SPH)</th>
-                <th scope="col">Cylinder (CYL)</th>
-                <th scope="col">Axis</th>
-                <th scope="col">Add Power</th>
-                <th scope="col">PD</th>
+                <th scope="col">${trh('components.rx.eye', 'Eye')}</th>
+                <th scope="col">${trh('components.rx.sphere', 'Sphere (SPH)')}</th>
+                <th scope="col">${trh('components.rx.cylinder', 'Cylinder (CYL)')}</th>
+                <th scope="col">${trh('components.rx.axis', 'Axis')}</th>
+                <th scope="col">${trh('components.rx.add', 'Add Power')}</th>
+                <th scope="col">${trh('components.rx.pd', 'PD')}</th>
               </tr>
             </thead>
             <tbody>
-              ${buildEyeRow('OD', 'Right Eye', rightEye)}
-              ${buildEyeRow('OS', 'Left Eye', leftEye)}
+              ${buildEyeRow('OD', trh('components.rx.rightEye', 'Right Eye'), rightEye)}
+              ${buildEyeRow('OS', trh('components.rx.leftEye', 'Left Eye'), leftEye)}
             </tbody>
           </table>
         </div>
@@ -224,25 +253,25 @@
   function buildPaginationHTML(page, pageCount, total) {
     if (pageCount <= 1) return '';
     return `
-      <nav class="prescription-list__pagination" aria-label="Prescription pages">
+      <nav class="prescription-list__pagination" aria-label="${trh('components.rx.pagesLabel', 'Prescription pages')}">
         <button
           type="button"
           class="prescription-list__page-btn"
           data-page-action="prev"
-          aria-label="Previous page"
+          aria-label="${trh('components.common.previousPage', 'Previous page')}"
           ${page <= 1 ? 'disabled' : ''}
-        >Previous</button>
+        >${trh('components.common.previous', 'Previous')}</button>
         <span class="prescription-list__page-status" aria-live="polite">
-          Page ${page} of ${pageCount}
-          <span class="prescription-list__page-total">(${total} total)</span>
+          ${trh('components.common.pageOf', 'Page {page} of {pageCount}', { page, pageCount })}
+          <span class="prescription-list__page-total">${trh('components.rx.total', '({total} total)', { total })}</span>
         </span>
         <button
           type="button"
           class="prescription-list__page-btn"
           data-page-action="next"
-          aria-label="Next page"
+          aria-label="${trh('components.common.nextPage', 'Next page')}"
           ${page >= pageCount ? 'disabled' : ''}
-        >Next</button>
+        >${trh('components.common.next', 'Next')}</button>
       </nav>
     `;
   }
@@ -254,7 +283,7 @@
   function buildSkeletonHTML() {
     return `
       <div class="prescription-list__skeleton" role="status">
-        <span class="prescription-list__sr-only">Loading prescriptions...</span>
+        <span class="prescription-list__sr-only">${trh('components.rx.loading', 'Loading prescriptions...')}</span>
         <div class="prescription-list__skeleton-line prescription-list__skeleton-line--title"></div>
         <div class="prescription-list__skeleton-line"></div>
         <div class="prescription-list__skeleton-line prescription-list__skeleton-line--short"></div>
@@ -286,7 +315,11 @@
     const { title, rows, page, pageCount, loading, error, total } = state;
     const showCount = !loading && !error && total > 0;
     const count = showCount
-      ? `<span class="prescription-list__count">${total} prescription${total === 1 ? '' : 's'}</span>`
+      ? `<span class="prescription-list__count">${
+          total === 1
+            ? trh('components.rx.countOne', '1 prescription')
+            : trh('components.rx.countMany', '{count} prescriptions', { count: total })
+        }</span>`
       : '';
 
     let body;
@@ -295,7 +328,7 @@
     } else if (error) {
       body = buildErrorHTML(error);
     } else if (total === 0) {
-      body = '<div class="prescription-list__empty">No prescriptions recorded.</div>';
+      body = `<div class="prescription-list__empty">${trh('components.rx.empty', 'No prescriptions recorded.')}</div>`;
     } else {
       body = rows.map((rx, index) => buildItemHTML(rx, index + 1)).join('');
       body += buildPaginationHTML(page, pageCount, total);
@@ -303,7 +336,7 @@
 
     return `
       <div class="prescription-list__header">
-        <h2 class="prescription-list__title">${escHtml(title)}</h2>
+        <h2 class="prescription-list__title">${escHtml(title || tr('components.rx.title', DEFAULT_TITLE))}</h2>
         ${count}
       </div>
       <div class="prescription-list__body">
@@ -339,6 +372,13 @@
     this._root = null;
 
     this._createRoot();
+    this._onLanguageChange = () => {
+      this._applyRegionLabel();
+      this._render();
+    };
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('retinax:languagechange', this._onLanguageChange);
+    }
     this._render();
   }
 
@@ -368,7 +408,8 @@
     }
 
     return {
-      title: fromData('title', DEFAULT_TITLE),
+      // null means the translated default title, resolved at render time.
+      title: fromData('title', null),
       pageSize,
       prescriptions,
       fetchPrescriptions:
@@ -390,7 +431,6 @@
     }
 
     root.setAttribute('role', 'region');
-    root.setAttribute('aria-label', `${this._cfg.title} list`);
 
     root.addEventListener('click', (event) => {
       const target = event.target;
@@ -407,6 +447,17 @@
     });
 
     this._root = root;
+    this._applyRegionLabel();
+  };
+
+  /** Label the region with the (possibly translated) title. @private */
+  PrescriptionList.prototype._applyRegionLabel = function () {
+    if (!this._root) return;
+    const title = this._cfg.title || tr('components.rx.title', DEFAULT_TITLE);
+    this._root.setAttribute(
+      'aria-label',
+      tr('components.rx.regionLabel', '{title} list', { title })
+    );
   };
 
   /**
@@ -464,7 +515,7 @@
    */
   PrescriptionList.prototype.showError = function (message) {
     this._loading = false;
-    this._error = message || 'Could not load prescriptions.';
+    this._error = message || tr('components.rx.loadError', 'Could not load prescriptions.');
     this._render();
   };
 
@@ -497,7 +548,10 @@
         return this._all;
       })
       .catch((err) => {
-        const message = err && err.message ? err.message : 'Could not load prescriptions.';
+        const message =
+          err && err.message
+            ? err.message
+            : tr('components.rx.loadError', 'Could not load prescriptions.');
         this.showError(message);
         return [];
       });
@@ -553,7 +607,7 @@
 
     this._loading = false;
     this._error = '';
-    this._root.setAttribute('aria-label', `${this._cfg.title} list`);
+    this._applyRegionLabel();
     this._render();
   };
 
@@ -561,6 +615,13 @@
    * Unmount the component and remove its DOM node.
    */
   PrescriptionList.prototype.destroy = function () {
+    if (
+      typeof document !== 'undefined' &&
+      typeof document.removeEventListener === 'function' &&
+      this._onLanguageChange
+    ) {
+      document.removeEventListener('retinax:languagechange', this._onLanguageChange);
+    }
     if (this._root && this._root.parentNode) {
       this._root.parentNode.removeChild(this._root);
     }

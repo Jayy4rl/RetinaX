@@ -164,7 +164,14 @@ pub struct Proof {
 #[contracttype]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(u32)]
-pub enum ProofSystemId {
+/// # Proof-system lifecycle state (#625)
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProofSystemState {
+    Active,
+    Deprecated,
+    Disabled,
+}
     /// BN254 Groth16 zk-SNARK (vulnerable to Shor's algorithm on quantum computers).
     Groth16Bn254 = 1,
     /// BN254 PLONK universal SNARK (discrete log / pairing based, quantum vulnerable).
@@ -377,38 +384,98 @@ impl ZkVerifier for Bn254Verifier {
         Ok(())
     }
 
-    /// Verifies a Groth16 proof over BN254.
+    /// Verifies a Groth16 proof over BN254 using Soroban's `crypto::bn254` host functions.
     ///
-    /// # Arguments
-    /// * `_env` - Soroban environment handle.
-    /// * `_vk` - Verification key parameters.
-    /// * `proof` - Groth16 proof $(A, B, C)$.
-    /// * `public_inputs` - Public inputs vector.
+    /// Checks curve and G2 subgroup membership of every point, canonical scalar encoding
+    /// of every public input, and evaluates the Groth16 pairing equation:
+    /// `e(A, B) = e(alpha, beta) * e(IC_0 + sum(x_i * IC_{i+1}), gamma) * e(C, delta)`.
     ///
     /// # Complexity
-    /// - **Time Complexity**: $\mathcal{O}(L)$ where $L$ is the public input count.
-    /// - **Space Complexity**: $\mathcal{O}(1)$.
-    // TODO: post-quantum migration - The mock logic here or actual BN254 pairing checks
-    // will be superseded by a new implementation validating collision-resistant hash paths
-    // (for FRI) or LWE assertions (for Lattices).
+    /// - **Time Complexity**: $\mathcal{O}(L)$ G1 scalar multiplications plus one 4-pair multi-pairing check.
+    /// - **Space Complexity**: $\mathcal{O}(1)$ auxiliary memory.
+    // TODO: post-quantum migration - The BN254 pairing check will be superseded by
+    // collision-resistant hash paths (for FRI) or LWE assertions (for Lattices).
     fn verify_proof(
-        _env: &Env,
-        _vk: &VerificationKey,
+        env: &Env,
+        vk: &VerificationKey,
         proof: &Proof,
         public_inputs: &Vec<BytesN<32>>,
     ) -> bool {
-        if public_inputs.is_empty() {
+        if public_inputs.is_empty() || vk.ic.len() != public_inputs.len() + 1 {
             return false;
         }
 
-        if proof.a.x.get(0) != Some(1) {
-            return false;
-        }
-        if proof.c.x.get(0) != Some(1) {
-            return false;
+        let a = match crate::bn254::g1_to_host(env, &proof.a) {
+            Some(p) => p,
+            None => return false,
+        };
+        let b = match crate::bn254::g2_to_host(env, &proof.b) {
+            Some(p) => p,
+            None => return false,
+        };
+        let c = match crate::bn254::g1_to_host(env, &proof.c) {
+            Some(p) => p,
+            None => return false,
+        };
+        let alpha = match crate::bn254::g1_to_host(env, &vk.alpha_g1) {
+            Some(p) => p,
+            None => return false,
+        };
+        let beta = match crate::bn254::g2_to_host(env, &vk.beta_g2) {
+            Some(p) => p,
+            None => return false,
+        };
+        let gamma = match crate::bn254::g2_to_host(env, &vk.gamma_g2) {
+            Some(p) => p,
+            None => return false,
+        };
+        let delta = match crate::bn254::g2_to_host(env, &vk.delta_g2) {
+            Some(p) => p,
+            None => return false,
+        };
+
+        let mut acc = match vk.ic.get(0) {
+            Some(ic0) => match crate::bn254::g1_to_host(env, &ic0) {
+                Some(p) => p,
+                None => return false,
+            },
+            None => return false,
+        };
+
+        let mut i: u32 = 0;
+        while i < public_inputs.len() {
+            let input = match public_inputs.get(i) {
+                Some(v) => v,
+                None => return false,
+            };
+            let scalar = match crate::bn254::validate_fr_bytes(env, &input.to_array()) {
+                Some(s) => s,
+                None => return false,
+            };
+            let ic = match vk.ic.get(i + 1) {
+                Some(ic) => match crate::bn254::g1_to_host(env, &ic) {
+                    Some(p) => p,
+                    None => return false,
+                },
+                None => return false,
+            };
+            acc = acc + ic * scalar;
+            i += 1;
         }
 
-        public_inputs.get(0).is_some_and(|p| p.get(0) == Some(1))
+        let mut vp1 = Vec::new(env);
+        vp1.push_back(a);
+        vp1.push_back(-acc);
+        vp1.push_back(-c);
+        vp1.push_back(-alpha);
+
+        let mut vp2 = Vec::new(env);
+        vp2.push_back(b);
+        vp2.push_back(gamma);
+        vp2.push_back(delta);
+        vp2.push_back(beta);
+
+        crate::bn254::pairing_check(env, vp1, vp2)
     }
 }
 

@@ -37,7 +37,14 @@ test('every data-i18n key used by the page exists in all supported languages', (
   const keys = new Set();
   const pattern = /data-i18n(?:-[a-z-]+)?="([^"]+)"/g;
   let match;
-  while ((match = pattern.exec(html))) keys.add(match[1]);
+  while ((match = pattern.exec(html))) {
+    // data-i18n-attr holds "attribute:key" pairs, as split by i18n/loader.js.
+    if (match[0].startsWith('data-i18n-attr=')) {
+      match[1].split(',').forEach((pair) => keys.add(pair.split(':')[1].trim()));
+    } else {
+      keys.add(match[1]);
+    }
+  }
 
   assert.ok(keys.size > 100, 'expected a substantial number of translation keys');
   for (const key of keys) {

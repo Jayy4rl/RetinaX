@@ -9,8 +9,10 @@ pub mod types;
 pub mod validation;
 pub use types::FhirError;
 use types::{
-    DiagnosticReport, Gender, MedicationRequest, MinimalPatient, Observation, ObservationStatus,
-    Patient,
+    AllergyIntolerance, DiagnosticReport, Gender, MedicationRequest, MinimalPatient, Observation,
+    ObservationStatus, Patient,
+    AllergyIntolerance, Appointment, DiagnosticReport, Gender, MedicationRequest, MinimalPatient,
+    Observation, ObservationStatus, Patient,
 };
 
 use common::migration::{self, FieldTransform, Migration};
@@ -62,8 +64,16 @@ impl FhirContract {
             Bytes::from_slice(&env, &env.ledger().timestamp().to_be_bytes()),
         );
 
-        env.storage().persistent().set(&key, &data);
-        env.storage().persistent().set(&(VERSIONS, id), &1u32);
+        {
+            let ttl_key = &key;
+            env.storage().persistent().set(ttl_key, &data);
+            common::ttl::extend_persistent(&env, ttl_key);
+        }
+        {
+            let ttl_key = &(VERSIONS, id);
+            env.storage().persistent().set(ttl_key, &1u32);
+            common::ttl::extend_persistent(&env, ttl_key);
+        }
     }
 
     /// Get a stored resource, automatically applying lazy migrations.
@@ -86,10 +96,16 @@ impl FhirContract {
             .unwrap_or_else(|_| panic_with_error!(env, FhirError::MigrationFailed));
 
         if new_version != version {
-            env.storage().persistent().set(&key, &data);
-            env.storage()
-                .persistent()
-                .set(&(VERSIONS, id), &new_version);
+            {
+                let ttl_key = &key;
+                env.storage().persistent().set(ttl_key, &data);
+                common::ttl::extend_persistent(&env, ttl_key);
+            }
+            {
+                let ttl_key = &(VERSIONS, id);
+                env.storage().persistent().set(ttl_key, &new_version);
+                common::ttl::extend_persistent(&env, ttl_key);
+            }
         }
 
         data.get(symbol_short!("payload")).unwrap()
@@ -119,8 +135,16 @@ impl FhirContract {
         let reached = migration::migrate_forward(&env, &mut data, version, target_version)
             .unwrap_or_else(|_| panic_with_error!(env, FhirError::MigrationFailed));
 
-        env.storage().persistent().set(&key, &data);
-        env.storage().persistent().set(&(VERSIONS, id), &reached);
+        {
+            let ttl_key = &key;
+            env.storage().persistent().set(ttl_key, &data);
+            common::ttl::extend_persistent(&env, ttl_key);
+        }
+        {
+            let ttl_key = &(VERSIONS, id);
+            env.storage().persistent().set(ttl_key, &reached);
+            common::ttl::extend_persistent(&env, ttl_key);
+        }
     }
 
     /// Update an existing FHIR resource.
@@ -144,7 +168,11 @@ impl FhirContract {
             Bytes::from_slice(&env, &env.ledger().timestamp().to_be_bytes()),
         );
 
-        env.storage().persistent().set(&key, &data);
+        {
+            let ttl_key = &key;
+            env.storage().persistent().set(ttl_key, &data);
+            common::ttl::extend_persistent(&env, ttl_key);
+        }
     }
 
     /// Deletes a FHIR resource.
@@ -292,6 +320,31 @@ impl FhirContract {
         request: MedicationRequest,
     ) -> Result<(), FhirError> {
         validation::validate_medication_request_r4(&request)
+    }
+
+    /// Validates an [`AllergyIntolerance`] against FHIR R4 (`patient`
+    /// required, invariants `ait-1`/`ait-2` on clinical and verification
+    /// status) and the RetinaX coded-data rules: the substance is a SNOMED CT
+    /// or RxNorm code, reaction manifestations are SNOMED CT codes, and no
+    /// free text is accepted.
+    ///
+    /// # Errors
+    /// * `InvalidRecordData` – a required field is missing, an id is not an
+    ///   opaque resource id, or a status invariant is broken.
+    /// * `InvalidPayload`    – unsupported coding system, malformed code,
+    ///   duplicate category, or too many reactions.
+    pub fn validate_allergy_intolerance(
+        _env: Env,
+        allergy: AllergyIntolerance,
+    ) -> Result<(), FhirError> {
+        validation::validate_allergy_intolerance_r4(&allergy)
+    }
+
+    /// Validates an [`Appointment`] against FHIR R4 invariants (`app-1`,
+    /// `app-2`, `app-3`, `app-4`), participant bounds, time ordering, and
+    /// opaque-id/coded-only rules.
+    pub fn validate_appointment(_env: Env, appointment: Appointment) -> Result<(), FhirError> {
+        validation::validate_appointment_r4(&appointment)
     }
 }
 

@@ -15,6 +15,30 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  /**
+   * Translate through window.RetinaXI18n when the loader is present; otherwise use the
+   * English fallback. `{name}` placeholders are filled from `vars` in both cases.
+   */
+  function tr(key, fallback, vars) {
+    const i18n = typeof self !== 'undefined' ? self.RetinaXI18n : undefined;
+    const text = i18n && typeof i18n.t === 'function' ? i18n.t(key, vars, fallback) : fallback;
+    return String(text).replace(/\{(\w+)\}/g, function (match, name) {
+      return vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+    });
+  }
+
+  /** Escape text for insertion into the static shell markup. */
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  /** Translate and escape. */
+  function trh(key, fallback, vars) {
+    return esc(tr(key, fallback, vars));
+  }
+
   const ElementBase = typeof HTMLElement !== 'undefined' ? HTMLElement : function () {};
   const DEFAULT_PAGE_SIZE = 10;
   // Ledger timestamps are in seconds. Larger values are treated as milliseconds.
@@ -107,6 +131,7 @@
       this._filters = { search: '', from: '', to: '' };
       this._page = 1;
       this._body = null;
+      this._onLanguageChange = () => this.rebuild();
     }
 
     get entries() {
@@ -121,6 +146,20 @@
 
     connectedCallback() {
       if (!this._body) this.buildShell();
+      document.addEventListener('retinax:languagechange', this._onLanguageChange);
+      this.refresh();
+    }
+
+    disconnectedCallback() {
+      document.removeEventListener('retinax:languagechange', this._onLanguageChange);
+    }
+
+    // Rebuilds the controls in the current language, keeping the visitor's filters.
+    rebuild() {
+      this.buildShell();
+      this.querySelector('.audit-log-table__search').value = this._filters.search;
+      this.querySelector('.audit-log-table__from').value = this._filters.from;
+      this.querySelector('.audit-log-table__to').value = this._filters.to;
       this.refresh();
     }
 
@@ -130,25 +169,48 @@
       this.innerHTML =
         '<div class="audit-log-table">' +
         '<form class="audit-log-table__filters" role="search">' +
-        '<label>Search action or actor' +
-        '<input type="search" class="audit-log-table__search" placeholder="e.g. grant">' +
+        '<label>' +
+        trh('components.audit.search', 'Search action or actor') +
+        '<input type="search" class="audit-log-table__search" placeholder="' +
+        trh('components.audit.searchPlaceholder', 'e.g. grant') +
+        '">' +
         '</label>' +
-        '<label>From<input type="date" class="audit-log-table__from"></label>' +
-        '<label>To<input type="date" class="audit-log-table__to"></label>' +
+        '<label>' +
+        trh('components.common.from', 'From') +
+        '<input type="date" class="audit-log-table__from"></label>' +
+        '<label>' +
+        trh('components.common.to', 'To') +
+        '<input type="date" class="audit-log-table__to"></label>' +
         '</form>' +
         '<p class="audit-log-table__summary" aria-live="polite"></p>' +
         '<div class="audit-log-table__scroll"><table>' +
-        '<caption>Audit trail</caption>' +
+        '<caption>' +
+        trh('components.audit.caption', 'Audit trail') +
+        '</caption>' +
         '<thead><tr>' +
-        '<th scope="col">Timestamp</th><th scope="col">Action</th>' +
-        '<th scope="col">Actor</th><th scope="col">Target</th>' +
+        '<th scope="col">' +
+        trh('components.common.timestamp', 'Timestamp') +
+        '</th><th scope="col">' +
+        trh('components.common.action', 'Action') +
+        '</th>' +
+        '<th scope="col">' +
+        trh('components.audit.actor', 'Actor') +
+        '</th><th scope="col">' +
+        trh('components.audit.target', 'Target') +
+        '</th>' +
         '</tr></thead>' +
         '<tbody class="audit-log-table__body"></tbody>' +
         '</table></div>' +
-        '<nav class="audit-log-table__pager" aria-label="Audit log pages">' +
-        '<button type="button" class="audit-log-table__prev">Previous</button>' +
+        '<nav class="audit-log-table__pager" aria-label="' +
+        trh('components.audit.pagesLabel', 'Audit log pages') +
+        '">' +
+        '<button type="button" class="audit-log-table__prev">' +
+        trh('components.common.previous', 'Previous') +
+        '</button>' +
         '<span class="audit-log-table__page-info" aria-live="polite"></span>' +
-        '<button type="button" class="audit-log-table__next">Next</button>' +
+        '<button type="button" class="audit-log-table__next">' +
+        trh('components.common.next', 'Next') +
+        '</button>' +
         '</nav>' +
         '</div>';
 
@@ -200,11 +262,20 @@
       }
 
       if (view.total === 0) {
-        this._summary.textContent = 'No entries match these filters.';
+        this._summary.textContent = tr(
+          'components.audit.noMatch',
+          'No entries match these filters.'
+        );
       } else {
-        this._summary.textContent = `${view.total} ${view.total === 1 ? 'entry' : 'entries'}`;
+        this._summary.textContent =
+          view.total === 1
+            ? tr('components.audit.countOne', '1 entry')
+            : tr('components.audit.countMany', '{count} entries', { count: view.total });
       }
-      this._pageInfo.textContent = `Page ${view.page} of ${view.pageCount}`;
+      this._pageInfo.textContent = tr('components.common.pageOf', 'Page {page} of {pageCount}', {
+        page: view.page,
+        pageCount: view.pageCount,
+      });
       this._prev.disabled = view.page <= 1;
       this._next.disabled = view.page >= view.pageCount;
     }
@@ -212,10 +283,10 @@
     buildRow(entry) {
       const row = document.createElement('tr');
       const cells = [
-        ['Timestamp', formatTimestamp(entry.timestamp)],
-        ['Action', entry.action],
-        ['Actor', entry.actor],
-        ['Target', entry.target],
+        [tr('components.common.timestamp', 'Timestamp'), formatTimestamp(entry.timestamp)],
+        [tr('components.common.action', 'Action'), entry.action],
+        [tr('components.audit.actor', 'Actor'), entry.actor],
+        [tr('components.audit.target', 'Target'), entry.target],
       ];
       cells.forEach(([label, value]) => {
         const cell = document.createElement('td');
@@ -232,7 +303,7 @@
       const cell = document.createElement('td');
       cell.colSpan = 4;
       cell.className = 'audit-log-table__empty';
-      cell.textContent = 'No audit entries to show.';
+      cell.textContent = tr('components.audit.empty', 'No audit entries to show.');
       row.appendChild(cell);
       return row;
     }

@@ -40,6 +40,15 @@ rustc scripts/simulate_upgrade.rs -o /tmp/simulate_upgrade && /tmp/simulate_upgr
    - `RETINAX_CONTRACT_ID=<id> ./scripts/migrate.sh status --network testnet`
 6. Run smoke/regression tests against migrated state.
 
+### 3.1 In-place upgrade through the timelock
+
+`clinical_records`, `vision_records` and `access_control` expose `upgrade(caller, new_wasm_hash)` (shared helper `common::upgrade`). The `caller` must be the contract admin, which in production is the timelock.
+
+1. Upload the new Wasm and note its hash.
+2. Queue a timelock operation that calls `upgrade(<timelock>, <hash>)` on the target contract.
+3. After the delay, execute it. Storage is kept and an `UPGRADE` event records the admin and hash.
+4. Run the smoke tests in step 6 above. If a schema change is involved, run the migration after the upgrade.
+
 ## 4. Multi-Contract Coordinated Upgrade Sequence
 
 For coupled contracts, use this sequence:
@@ -109,3 +118,40 @@ RETINAX_CONTRACT_ID=<id> ./scripts/migrate.sh rollback --to <previous_version> -
 
 3. Repoint integrations to previous known-good contract IDs if contract replacement was also part of rollout.
 4. Run smoke checks and keep incident channel open until stable.
+
+## Storage Layout Changes
+
+Changing a stored struct can make existing data unreadable after an upgrade.
+`contracts/storage_layout.json` records the layout of every `#[contracttype]`;
+the `Error codes and storage layout` CI workflow fails when a pull request
+changes one without a migration.
+
+| Change | Migration needed |
+|---|---|
+| New struct or enum | No |
+| Enum variant appended at the end | No |
+| Struct field added, removed, renamed, reordered or retyped | Yes |
+| Enum variant removed, renamed, reordered or retyped | Yes |
+| Stored type removed | Yes |
+
+When the change is intended:
+
+1. Write the migration: code that rewrites old entries to the new layout (for
+   example a `common::migration` registration run by the contract's migrate
+   entry point, simulated with `scripts/simulate_upgrade.rs`), or, if old data
+   can be dropped, a short doc saying why.
+2. Record it against each changed type:
+
+   ```bash
+   python3 scripts/check_storage_layout.py update \
+     --migration vision_records::VisionRecord=contracts/vision_records/src/migrations/v3.rs
+   ```
+
+   This bumps the type's `version` and stores the migration path. `update`
+   refuses to run while a breaking change has no `--migration`.
+3. Commit `contracts/storage_layout.json` with the code change. Reviewers see
+   the layout diff and the migration path in the same pull request.
+
+`python3 scripts/check_storage_layout.py show <contract>::<Type>` prints the
+recorded and current layout of one type.
+

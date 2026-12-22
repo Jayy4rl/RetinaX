@@ -34,8 +34,11 @@ A verified healthcare provider can request emergency access by:
 
 **Requirements:**
 - Requester must be a verified provider OR have SystemAdmin permission
-- Attestation cannot be empty
+- Attestation cannot be empty or longer than 512 bytes
 - Duration must be between 1 second and 24 hours (86400 seconds)
+
+Invalid attestations fail with `ContractError::InvalidAttestation`; invalid
+durations fail with `ContractError::InvalidInput`.
 
 **Example:**
 ```rust
@@ -49,6 +52,16 @@ grant_emergency_access(
     vec![contact1, contact2] // Emergency contacts to notify
 )
 ```
+
+#### Second-provider approval for long grants
+
+Some clinics want a second signature for long grants. A SystemAdmin can set a single-provider threshold, in seconds, with `set_emergency_approval_threshold(caller, seconds)` (`get_emergency_approval_threshold` reads it; `0`, the default, turns the rule off).
+
+- A grant whose duration is **at or below** the threshold is active immediately, so care is never blocked.
+- A grant **above** the threshold is stored as `EmergencyStatus::PendingApproval` and gives no access (`check_emergency_access` and `access_record_via_emergency` do not see it). The audit trail records `PENDING`. No grant event or contact notification is published yet.
+- A second verified provider (or SystemAdmin) who is not the requester calls `approve_emergency_access(approver, access_id)`. The requester approving their own grant fails with `Unauthorized`; approving a grant that is not pending fails with `InvalidInput`.
+- On approval the grant becomes `Active`, its window of the requested duration starts at the approval time, the audit trail records `APPROVED`, and the grant event and contact notifications are published.
+- A pending grant can be revoked like any other (`revoke_emergency_access`).
 
 ### 2. Using Emergency Access
 
@@ -97,9 +110,11 @@ expire_emergency_accesses(env) -> u32  // Returns count of expired accesses
 Every emergency access action is logged in an immutable audit trail:
 
 - **GRANTED**: When emergency access is first granted
+- **PENDING**: When a grant above the approval threshold is requested and waits for a second provider
+- **APPROVED**: When a second provider approves a pending grant
 - **REVOKED**: When emergency access is revoked
 - **ACCESSED**: When records are accessed via emergency access
-- **NOTIFIED**: When emergency contacts are notified
+- **EXPIRED**: When `expire_emergency_accesses` marks an elapsed grant as expired
 
 ### Retrieving Audit Trail
 
@@ -110,8 +125,26 @@ get_emergency_audit_trail(env, access_id) -> Vec<EmergencyAuditEntry>
 Each audit entry contains:
 - `access_id`: The emergency access ID
 - `actor`: Address of the actor performing the action
-- `action`: Type of action (GRANTED, REVOKED, ACCESSED, NOTIFIED)
+- `action`: Type of action (GRANTED, REVOKED, ACCESSED, EXPIRED)
 - `timestamp`: When the action occurred
+
+### Patient Break-Glass Report
+
+```rust
+get_emergency_access_report(env, patient) -> Vec<EmergencyAccessReport>
+```
+
+The report is the patient-visible record of every emergency access ever granted
+to their data, oldest first, including active, expired, and revoked grants and
+the complete audit trail for each one. It is indexed per patient, so it includes
+grants older than the most recent 100 accesses. Each `EmergencyAccessReport`
+contains:
+
+- `access`: The `EmergencyAccess` grant
+- `audit_trail`: Every `EmergencyAuditEntry` recorded under that access ID
+
+The patient must authorize the call (`patient.require_auth()`), because each
+report entry exposes the requester's free-text attestation.
 
 ## Events
 
@@ -166,16 +199,17 @@ Published when records are accessed via emergency access.
 
 ## Error Handling
 
-The protocol defines the following error types:
+The contract exposes the following error types for the emergency flow:
 
 - **EmergencyAccessNotFound**: Emergency access ID does not exist
-- **EmergencyAccessExpired**: Emergency access has expired
-- **EmergencyAccessRevoked**: Emergency access has been revoked
-- **InvalidEmergencyCondition**: Invalid emergency condition specified
-- **InvalidAttestation**: Attestation is missing or invalid
-- **EmergencyAccessDenied**: Emergency access denied (not active or unauthorized)
+- **InvalidAttestation**: Attestation is empty or longer than 512 bytes
+- **InvalidInput**: Duration is zero or exceeds 24 hours
+- **Unauthorized**: Caller is not allowed to grant or revoke
+- **AccessDenied**: No active, unexpired emergency access exists for the requester
+- **Paused**: The contract is paused and emergency grants/reads are blocked
 
-All errors are logged and published as error events for monitoring.
+Errors returned through the contract client retain their `ContractError`
+variant.
 
 ## Security Considerations
 
@@ -250,25 +284,25 @@ Grants emergency access to a patient's records.
 **Returns:** `Result<u64, ContractError>` - Emergency access ID on success
 
 **Errors:**
-- `InvalidAttestation`: Attestation is empty
+- `InvalidAttestation`: Attestation is empty or exceeds 512 bytes
 - `InvalidInput`: Duration is 0 or exceeds 24 hours
 - `Unauthorized`: Caller is not a verified provider or SystemAdmin
+- `Paused`: Emergency access is blocked while the contract is paused
 
 ### revoke_emergency_access
 
 Revokes an active emergency access grant.
 
 **Parameters:**
-- `caller`: Address of the revoker (patient, requester, or SystemAdmin)
+- `revoker`: Address of the revoker (patient, requester, or SystemAdmin)
 - `access_id`: Emergency access ID to revoke
 
 **Returns:** `Result<(), ContractError>`
 
 **Errors:**
 - `EmergencyAccessNotFound`: Access ID does not exist
-- `EmergencyAccessExpired`: Access has already expired
-- `EmergencyAccessRevoked`: Access has already been revoked
 - `Unauthorized`: Caller is not authorized to revoke
+- `Paused`: Emergency access is blocked while the contract is paused
 
 ### check_emergency_access
 
@@ -292,8 +326,8 @@ Uses emergency access to read patient records.
 **Returns:** `Result<(), ContractError>`
 
 **Errors:**
-- `EmergencyAccessDenied`: No active emergency access found
-- `EmergencyAccessExpired`: Emergency access has expired
+- `AccessDenied`: No active emergency access found
+- `Paused`: Emergency access is blocked while the contract is paused
 
 ### get_emergency_access
 
@@ -323,10 +357,17 @@ Retrieves the complete audit trail for an emergency access.
 **Parameters:**
 - `access_id`: Emergency access ID
 
-**Returns:** `Result<Vec<EmergencyAuditEntry>, ContractError>`
+**Returns:** `Vec<EmergencyAuditEntry>` (empty if no entries exist)
 
-**Errors:**
-- `EmergencyAccessNotFound`: Access ID does not exist
+### get_emergency_access_report
+
+Retrieves every emergency access to a patient's data, active, expired, and
+revoked, each paired with its complete audit trail.
+
+**Parameters:**
+- `patient`: Patient address (must authorize the call)
+
+**Returns:** `Vec<EmergencyAccessReport>` oldest first
 
 ### get_emergency_access_report
 
@@ -341,7 +382,8 @@ Lists every emergency access to a patient's data, oldest first: active, expired 
 
 ### expire_emergency_accesses
 
-Expires emergency accesses that have passed their expiration time.
+Expires emergency accesses that have passed their expiration time, records an
+`EXPIRED` audit entry and event for each, and marks them `Expired`.
 
 **Returns:** `u32` - Number of accesses expired
 
@@ -399,17 +441,14 @@ let access_id = contract.grant_emergency_access(
 A patient notices an unexpected emergency access and revokes it:
 
 ```rust
-// Get all emergency accesses
-let accesses = contract.get_patient_emergency_accesses(env, patient);
-
-// Review audit trail
-for access in accesses.iter() {
-    let audit = contract.get_emergency_audit_trail(env, access.id)?;
-    // Review entries...
+// Review every emergency access to the patient's data
+let report = contract.get_emergency_access_report(patient);
+for item in report.iter() {
+    // item.access is the grant; item.audit_trail has every step
 }
 
 // Revoke suspicious access
-contract.revoke_emergency_access(env, patient, suspicious_access_id)?;
+contract.revoke_emergency_access(patient, suspicious_access_id)?;
 ```
 
 ## Monitoring and Alerts
@@ -424,10 +463,4 @@ Set up monitoring for:
 
 ## Future Enhancements
 
-Potential improvements to the protocol:
-
-1. **Multi-signature Requirements**: Require multiple providers to approve
-2. **Conditional Extensions**: Allow extensions with re-attestation
-3. **Granular Permissions**: Different access levels for emergency access
-4. **Integration with Consent**: Link to patient consent preferences
-5. **Automated Notifications**: Enhanced notification mechanisms
+Plans are kept in the [roadmap](roadmap.md).

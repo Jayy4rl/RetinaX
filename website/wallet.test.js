@@ -5,6 +5,8 @@
 
 const { test, describe, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const ADMIN = 'GDZRQ4BDEZLU4S7PZ7M3B5YDJHKGKUI27QPBKNVD3MWXWGA3KU7E7RKO';
 const USER = 'GBFNRDONXDU6ETMXV4N7WD6K74NNNJ26VRO2SSXBBLCZMREUG427JCHE';
@@ -375,5 +377,17 @@ describe('access_control contract calls over Soroban RPC (#284)', () => {
       'access_control error AlreadyExists (Error(Contract, #6))'
     );
     assert.equal(app.describeAccessControlError(new Error('network down')), 'network down');
+  });
+});
+
+describe('wallet picker (#578)', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+
+  test('offers only wallets that are implemented', () => {
+    // Albedo and xBull were offered but only opened a "Simulated" alert; they were removed.
+    const offered = [...html.matchAll(/id="wallet-option-([\w-]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(offered, ['freighter']);
+    assert.doesNotMatch(source, /Simulated: Connecting/);
   });
 });

@@ -46,7 +46,10 @@ if (typeof document !== 'undefined') {
     initModal();
     initWallet();
     initGlobalSpinner();
+    initRecordsDemo();
+    initActivityDemo();
     initThemeToggle();
+    initDashboard();
     const year = document.getElementById('copyright-year');
     if (year) year.textContent = String(new Date().getFullYear());
   });
@@ -339,6 +342,8 @@ const DEFAULT_CONTRACT_REGISTRY = {
 /**
  * ContractRegistry: Registry of micro-contract addresses
  */
+if (typeof window !== 'undefined') window.DEFAULT_CONTRACT_REGISTRY = DEFAULT_CONTRACT_REGISTRY;
+
 const ContractRegistry = {
   _contracts: new Map(Object.entries(DEFAULT_CONTRACT_REGISTRY)),
 
@@ -664,6 +669,14 @@ const SorobanRPC = {
       error: execution.error || null,
     };
     this.invocationHistory.push(record);
+    // Lets the Activity tab (transaction-history) show the call without polling.
+    if (
+      typeof document !== 'undefined' &&
+      typeof document.dispatchEvent === 'function' &&
+      typeof CustomEvent === 'function'
+    ) {
+      document.dispatchEvent(new CustomEvent('retinax:invocation', { detail: record }));
+    }
 
     return {
       ...execution,
@@ -720,6 +733,9 @@ async function invokeContractAction(action, args = {}) {
   });
 }
 
+const _root = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : {};
+_root.RetinaXContractActions = CONTRACT_ACTIONS;
+_root.invokeRetinaXContractAction = invokeContractAction;
 if (typeof window !== 'undefined') {
   window.RetinaXContractActions = CONTRACT_ACTIONS;
   window.invokeRetinaXContractAction = invokeContractAction;
@@ -2139,8 +2155,6 @@ function initWallet() {
   const button = document.getElementById('btn-connect-wallet');
   const dialog = document.getElementById('connect-wallet-dialog');
   const freighterOption = document.getElementById('wallet-option-freighter');
-  const albedoOption = document.getElementById('wallet-option-albedo');
-  const xbullOption = document.getElementById('wallet-option-xbull');
   const installPrompt = document.getElementById('wallet-install-prompt');
   const status = document.getElementById('wallet-status');
   const networkSelect = document.getElementById('wallet-network-select');
@@ -2148,13 +2162,6 @@ function initWallet() {
   const networkPillLabel = document.getElementById('network-pill-label');
   let wasConnected = false;
   let hadMismatch = false;
-
-  if (albedoOption) {
-    albedoOption.addEventListener('click', () => window.alert('Simulated: Connecting Albedo...'));
-  }
-  if (xbullOption) {
-    xbullOption.addEventListener('click', () => window.alert('Simulated: Connecting xBull...'));
-  }
 
   function setStatus(message) {
     if (!status) return;
@@ -2222,8 +2229,13 @@ function initWallet() {
 
   const storedNetwork = readStoredNetwork();
   if (storedNetwork) FreighterWallet.network = storedNetwork;
-  FreighterWallet.subscribe(render);
-  render(FreighterWallet.getState());
+  function onWalletStateChange(state) {
+    render(state);
+    if (typeof updateDashboardForWallet === 'function') updateDashboardForWallet(state);
+  }
+
+  FreighterWallet.subscribe(onWalletStateChange);
+  onWalletStateChange(FreighterWallet.getState());
 
   if (dialog) dialog.addEventListener('modal-open', checkFreighter);
   if (freighterOption) {
@@ -2244,6 +2256,139 @@ function initWallet() {
   document.addEventListener('retinax:languagechange', () => render(FreighterWallet.getState()));
 }
 
+
+/* ==========================================================================
+   Patient Dashboard, Access Grants & Claims (issues #629, #630, #631)
+   ========================================================================== */
+const DASHBOARD_DEMO = {
+  grants: [
+    { id: 'grant-001', granteeName: 'Dr. Alice Smith', grantee: 'GDRALICEDEMO000000000000000000000000000000000000000000', scope: 'Read records', expiresAt: new Date(Date.now() + 1000*60*60*24*14).toISOString() },
+    { id: 'grant-002', granteeName: 'City Vision Clinic', grantee: 'GCLINICDEMO00000000000000000000000000000000000000000', scope: 'Read + Write', expiresAt: new Date(Date.now() + 1000*60*60*24*2).toISOString() },
+    { id: 'grant-003', granteeName: 'Research Study #12', grantee: 'GRESEARCHDEMO000000000000000000000000000000000000000', scope: 'Anonymized read', expiresAt: new Date(Date.now() - 1000*60*60*24*1).toISOString() },
+  ],
+  audit: [
+    { sequence: 1042, timestamp: Math.floor(Date.now()/1000) - 3600, actor: 'GDRALICE...0000', action: 'record.read', target: 'exam/8831', result: 'ok' },
+    { sequence: 1041, timestamp: Math.floor(Date.now()/1000) - 86400, actor: 'GPATIENT...DEMO', action: 'grant.create', target: 'GDRALICE...0000', result: 'ok' },
+    { sequence: 1040, timestamp: Math.floor(Date.now()/1000) - 172800, actor: 'GPATIENT...DEMO', action: 'prescription.publish', target: 'rx/102', result: 'ok' },
+  ],
+  claims: [
+    { id: 'CLM-2026-001', provider: 'VisionCare Plus', service: 'Comprehensive eye exam', amount: 180.00, currency: 'USD', status: 'approved', submitted_at: '2026-05-02' },
+    { id: 'CLM-2026-002', provider: 'OptiHealth', service: 'Prescription lenses', amount: 320.50, currency: 'USD', status: 'pending', submitted_at: '2026-05-18' },
+    { id: 'CLM-2026-003', provider: 'VisionCare Plus', service: 'Retinal imaging', amount: 95.00, currency: 'USD', status: 'processing', submitted_at: '2026-05-20' },
+    { id: 'CLM-2026-004', provider: 'MediEye', service: 'Contact lens fitting', amount: 150.00, currency: 'USD', status: 'denied', submitted_at: '2026-04-11' },
+  ],
+};
+
+function shortAddr(addr) {
+  if (!addr || addr.length < 12) return addr || '-';
+  return addr.slice(0, 4) + '...' + addr.slice(-4);
+}
+
+function initDashboard() {
+  const grantsEl = document.getElementById('dashboard-access-grants');
+  const auditEl = document.getElementById('dashboard-audit-log');
+  const claimsEl = document.getElementById('insurance-claims-list');
+  const auditEmpty = document.getElementById('dashboard-audit-empty');
+  const auditError = document.getElementById('dashboard-audit-error');
+
+  // Initialize mount-based components (they don't auto-init in all cases).
+  document.querySelectorAll('.prescription-list-mount').forEach(function (el) {
+    if (!el._rxPrescriptionList && typeof PrescriptionList !== 'undefined') {
+      try { el._rxPrescriptionList = new PrescriptionList(el); } catch (_) { /* noop */ }
+    }
+  });
+  document.querySelectorAll('.patient-card-mount').forEach(function (el) {
+    if (!el._rxPatientCard && typeof PatientCard !== 'undefined' && !el.querySelector('.patient-card-component')) {
+      try { el._rxPatientCard = new PatientCard(el); } catch (_) { /* noop */ }
+    }
+  });
+
+  // Seed with demo data so the UI is visible / testable without chain state.
+  if (grantsEl) {
+    grantsEl.grants = DASHBOARD_DEMO.grants.slice();
+    grantsEl.signRevoke = async function (grant) {
+      const fw = typeof FreighterWallet !== 'undefined' ? FreighterWallet : null;
+      if (!fw || !fw.isConnected()) {
+        throw new Error('Connect your Stellar wallet to sign revoke_access.');
+      }
+      // Request wallet interaction to prove intent (signing flow hook).
+      await fw.connect();
+      // In a full deployment this would build+sign a Soroban revoke_access tx
+      // against the configured access_control contract for the selected network.
+      await new Promise(function (resolve) { setTimeout(resolve, 900); });
+      return { ok: true };
+    };
+  }
+
+  if (auditEl) {
+    auditEl.entries = DASHBOARD_DEMO.audit.slice();
+    if (auditEmpty) auditEmpty.hidden = true;
+  }
+  if (auditError) { auditError.hidden = true; auditError.textContent = ''; }
+
+  if (claimsEl) {
+    claimsEl.loading = true;
+    // Simulate loading state, then show demo claims.
+    setTimeout(function () {
+      claimsEl.loading = false;
+      claimsEl.error = '';
+      claimsEl.claims = DASHBOARD_DEMO.claims.slice();
+    }, 350);
+  }
+
+  // Expose updater for wallet integration.
+  window.updateDashboardForWallet = function (state) {
+    const gate = document.getElementById('dashboard-wallet-gate');
+    const connected = state && state.connected;
+    if (gate) {
+      gate.classList.toggle('connected', !!connected);
+      gate.innerHTML = connected
+        ? '<p><strong>Connected:</strong> <code>' + shortAddr(state.address) + '</code> on ' + (state.network || 'testnet') + '. Showing dashboard data for this wallet (demo/testnet view).</p>'
+        : '<p><strong>Wallet not connected.</strong> Connect your Stellar wallet to view your own dashboard data. Showing sample testnet data for preview.</p>';
+    }
+
+    // Update patient card identity when connected.
+    const cardMount = document.getElementById('dashboard-patient-card');
+    if (cardMount) {
+      if (connected) {
+        cardMount.setAttribute('data-patient-id', shortAddr(state.address));
+        cardMount.setAttribute('data-patient-name', 'Wallet ' + shortAddr(state.address));
+      } else {
+        cardMount.setAttribute('data-patient-id', 'G...DEMO');
+        cardMount.setAttribute('data-patient-name', 'Connected Patient');
+      }
+      // re-render patient card
+      cardMount.innerHTML = '';
+      cardMount._rxPatientCard = null;
+      if (typeof PatientCard !== 'undefined') {
+        try { cardMount._rxPatientCard = new PatientCard(cardMount); } catch (_) { /* keep static */ }
+      }
+    }
+
+    // For a real deployment, fetch per-wallet records here using the configured
+    // testnet contract IDs (root.RETINAX_DEPLOYMENTS/root.RETINAX_CONTRACTS).
+    // We keep demo data visible but label state clearly.
+    if (auditEl) {
+      if (connected) {
+        const perWallet = DASHBOARD_DEMO.audit.map(function (e, i) {
+          return Object.assign({}, e, { actor: i === 1 ? shortAddr(state.address) : e.actor });
+        });
+        auditEl.entries = perWallet;
+        if (auditEmpty) auditEmpty.hidden = perWallet.length !== 0;
+        if (auditError) { auditError.hidden = true; auditError.textContent = ''; }
+      } else {
+        auditEl.entries = DASHBOARD_DEMO.audit.slice();
+        if (auditEmpty) auditEmpty.hidden = DASHBOARD_DEMO.audit.length !== 0;
+      }
+    }
+  };
+
+  // Apply current wallet state if already known.
+  if (typeof FreighterWallet !== 'undefined' && FreighterWallet.getState) {
+    window.updateDashboardForWallet(FreighterWallet.getState());
+  }
+}
+
 /* ==========================================================================
    Site Navigation Accessibility & Active States
    ========================================================================== */
@@ -2260,7 +2405,7 @@ function initNavigationA11y() {
   });
 
   // Track active section on scroll
-  const sectionIds = ['overview', 'privacy', 'ai-oracle', 'demo', 'contracts'];
+  const sectionIds = ['overview', 'dashboard', 'claims', 'privacy', 'ai-oracle', 'demo', 'contracts'];
   const sections = sectionIds.map((id) => document.getElementById(id)).filter(Boolean);
 
   if ('IntersectionObserver' in window && sections.length) {
@@ -2290,59 +2435,180 @@ function initNavigationA11y() {
   }
 }
 
-/* ==========================================================================
-   Module Exports (CommonJS / Node and Browser global window.RetinaX)
-   ========================================================================== */
+// Node/test compatibility: app.js stays the single entry module. The split modules
+// (app.wallet.js, app.simulators.js) are classic browser scripts with no exports of
+// their own, so they are appended and evaluated inside one function created in this
+// module's scope. Their top-level declarations therefore see app.js helpers through
+// the closure (like classic scripts see each other through the global scope), each
+// file's trailing expose block publishes its API on the shared root, and repeated
+// requires re-run everything without leaking global lexical bindings.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    DEFAULT_CONTRACT_REGISTRY,
-    DEFAULT_ACTION_ROUTES,
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const sharedRoot = typeof window !== 'undefined' ? window : globalThis;
+
+  Object.assign(sharedRoot, {
+    CONTRACT_ACTIONS,
     ContractRegistry,
     ContractRouter,
-    SorobanRPC,
     CrossContractCall,
+    DEFAULT_ACTION_ROUTES,
+    DEFAULT_CONTRACT_REGISTRY,
+    SorobanRPC,
     ToastSystem,
-    showCCStatus,
-    hideCCStatus,
-    setButtonLoading,
     truncateMiddle,
-    initDemoTabs,
-    initRBACSimulator,
-    initZKSimulator,
-    initAISimulator,
-    initFHIRSimulator,
-    initDataFetchSimulator,
-    STELLAR_NETWORKS,
-    FreighterWallet,
-    SorobanClient,
-    AccessControlClient,
-    describeAccessControlError,
-    initWallet,
+    initPageTransitions,
+    initThemeToggle,
+    readStoredTheme,
+    writeStoredTheme,
+  });
+  sharedRoot.root = root;
+
+  const splitSources = ['app.wallet.js', 'app.simulators.js']
+    .map((name) => {
+      const file = path.join(__dirname, name);
+      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    })
+    .join('\n;\n');
+  const runSplitModules = new Function('window', 'document', 'globalThis', splitSources);
+  runSplitModules(
+    sharedRoot,
+    typeof document !== 'undefined' ? document : undefined,
+    sharedRoot
+  );
+
+  module.exports = sharedRoot;
+}
+
+/* ==========================================================================
+   Patient Records tab (#579): sample prescriptions and consent switches.
+   patient-card and examination-viewer render themselves from data attributes.
+   ========================================================================== */
+const DEMO_PRESCRIPTIONS = [
+  {
+    id: 3,
+    lens_type: 'Progressive',
+    right_eye: { sphere: '-2.50', cylinder: '-0.75', axis: '180', add: '+1.25', pd: '32' },
+    left_eye: { sphere: '-2.75', cylinder: '-0.50', axis: '175', add: '+1.25', pd: '31.5' },
+  },
+  {
+    id: 2,
+    lens_type: 'ContactLens',
+    right_eye: { sphere: '-2.25', cylinder: '-0.50', axis: '180' },
+    left_eye: { sphere: '-2.50', cylinder: '-0.50', axis: '170' },
+  },
+  {
+    id: 1,
+    lens_type: 'Glasses',
+    right_eye: { sphere: '-2.00', cylinder: '-0.50', axis: '180', pd: '32' },
+    left_eye: { sphere: '-2.25', cylinder: '-0.25', axis: '175', pd: '31.5' },
+  },
+];
+
+function demoT(key, fallback, vars) {
+  const i18n = typeof window !== 'undefined' ? window.RetinaXI18n : undefined;
+  const text = i18n && typeof i18n.t === 'function' ? i18n.t(key, vars, fallback) : fallback;
+  return String(text).replace(/\{(\w+)\}/g, (match, name) =>
+    vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match
+  );
+}
+
+function initRecordsDemo() {
+  const mount = document.getElementById('demo-prescriptions');
+  if (mount && typeof window.PrescriptionList === 'function') {
+    new window.PrescriptionList(mount, { prescriptions: DEMO_PRESCRIPTIONS });
+  }
+
+  // The switches only change this sample; nothing is sent to a contract.
+  const status = document.getElementById('demo-consent-status');
+  const panel = document.getElementById('panel-records');
+  if (!status || !panel) return;
+  panel.addEventListener('permission-change', (event) => {
+    const toggle = event.target;
+    const label = toggle.getAttribute('label') || event.detail.permission;
+    status.textContent = event.detail.granted
+      ? demoT('demo.consentGranted', 'Granted: {permission}', { permission: label })
+      : demoT('demo.consentRevoked', 'Revoked: {permission}', { permission: label });
+  });
+}
+
+/* ==========================================================================
+   Activity tab (#579): the visitor's own SorobanRPC calls and a sample audit trail.
+   ========================================================================== */
+function demoAuditEntries(now) {
+  const day = 86400;
+  return [
+    {
+      sequence: 6,
+      timestamp: now - 600,
+      actor: 'GDEMO7PATIENT',
+      action: 'grant_access',
+      target: 'GDEMO4CLINIC',
+      result: 'ok',
+    },
+    {
+      sequence: 5,
+      timestamp: now - 3600,
+      actor: 'GDEMO4CLINIC',
+      action: 'add_record',
+      target: 'record:118',
+      result: 'ok',
+    },
+    {
+      sequence: 4,
+      timestamp: now - day,
+      actor: 'GDEMO4CLINIC',
+      action: 'get_record',
+      target: 'record:117',
+      result: 'ok',
+    },
+    {
+      sequence: 3,
+      timestamp: now - 2 * day,
+      actor: 'GDEMO9UNKNOWN',
+      action: 'get_record',
+      target: 'record:117',
+      result: 'denied',
+    },
+    {
+      sequence: 2,
+      timestamp: now - 3 * day,
+      actor: 'GDEMO7PATIENT',
+      action: 'revoke_access',
+      target: 'GDEMO2LAB',
+      result: 'ok',
+    },
+    {
+      sequence: 1,
+      timestamp: now - 7 * day,
+      actor: 'GDEMO7PATIENT',
+      action: 'register_user',
+      target: 'GDEMO7PATIENT',
+      result: 'ok',
+    },
+  ];
+}
+
+function initActivityDemo() {
+  const audit = document.getElementById('demo-audit-log');
+  if (audit) audit.entries = demoAuditEntries(Math.floor(Date.now() / 1000));
+
+  const history = document.getElementById('demo-transaction-history');
+  const empty = document.getElementById('demo-activity-empty');
+  if (!history || !empty) return;
+
+  const render = () => {
+    const entries = SorobanRPC.getHistory();
+    history.entries = entries;
+    history.hidden = entries.length === 0;
+    empty.hidden = entries.length > 0;
   };
-} else if (typeof window !== 'undefined') {
-  window.RetinaX = Object.assign(window.RetinaX || {}, {
-    DEFAULT_CONTRACT_REGISTRY,
-    DEFAULT_ACTION_ROUTES,
-    ContractRegistry,
-    ContractRouter,
-    SorobanRPC,
-    CrossContractCall,
-    ToastSystem,
-    showCCStatus,
-    hideCCStatus,
-    setButtonLoading,
-    truncateMiddle,
-    initDemoTabs,
-    initRBACSimulator,
-    initZKSimulator,
-    initAISimulator,
-    initFHIRSimulator,
-    initDataFetchSimulator,
-    STELLAR_NETWORKS,
-    FreighterWallet,
-    SorobanClient,
-    AccessControlClient,
-    describeAccessControlError,
-    initWallet,
+  render();
+  document.addEventListener('retinax:invocation', render);
+
+  // The empty state's button opens the first module, where a call can be run.
+  empty.addEventListener('empty-state-action', () => {
+    const first = document.getElementById('tab-rbac');
+    if (first) first.click();
   });
 }

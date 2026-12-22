@@ -12,6 +12,14 @@
   padding: 10rem 0 6rem 0;
   position: relative;
   background-image: url('../assets/hero_bg.jpg');
+  background-image: image-set(
+    url('../assets/hero_bg-960.webp') 1x,
+    url('../assets/hero_bg-1600.webp') 2x
+  );
+  background-image: -webkit-image-set(
+    url('../assets/hero_bg-960.webp') 1x,
+    url('../assets/hero_bg-1600.webp') 2x
+  );
   background-size: cover;
   background-position: center center;
   background-repeat: no-repeat;

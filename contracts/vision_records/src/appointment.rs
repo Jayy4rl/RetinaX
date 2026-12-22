@@ -47,6 +47,54 @@ pub enum AppointmentStatus {
     Rescheduled = 6,
 }
 
+impl AppointmentStatus {
+    /// Map a RetinaX [`AppointmentStatus`] to its canonical FHIR R4
+    /// `Appointment.status` code (`http://hl7.org/fhir/appointmentstatus`).
+    ///
+    /// Lossy mappings (see `docs/appointment-scheduling.md`):
+    /// - `None` (internal history sentinel) -> `"proposed"`
+    /// - `Rescheduled` (no R4 equivalent) -> `"pending"`
+    pub fn to_fhir_r4_status(&self) -> &'static str {
+        match self {
+            AppointmentStatus::None => "proposed",
+            AppointmentStatus::Scheduled => "pending",
+            AppointmentStatus::Confirmed => "booked",
+            AppointmentStatus::Completed => "fulfilled",
+            AppointmentStatus::Cancelled => "cancelled",
+            AppointmentStatus::NoShow => "noshow",
+            AppointmentStatus::Rescheduled => "pending",
+        }
+    }
+
+    /// Map a canonical FHIR R4 `Appointment.status` code back to a RetinaX
+    /// [`AppointmentStatus`].
+    ///
+    /// Lossy mappings:
+    /// - `"proposed"` -> `None`
+    /// - `"arrived"` | `"checked-in"` -> `Confirmed`
+    /// - `"entered-in-error"` -> `Cancelled`
+    /// - `"waitlist"` -> `Scheduled`
+    /// - `"pending"` -> `Scheduled` (cannot distinguish from `Rescheduled`)
+    pub fn from_fhir_r4_status(code: &str) -> Option<Self> {
+        match code {
+            "proposed" => Some(AppointmentStatus::None),
+            "pending" => Some(AppointmentStatus::Scheduled),
+            "booked" | "arrived" | "checked-in" => Some(AppointmentStatus::Confirmed),
+            "fulfilled" => Some(AppointmentStatus::Completed),
+            "cancelled" | "entered-in-error" => Some(AppointmentStatus::Cancelled),
+            "noshow" => Some(AppointmentStatus::NoShow),
+            "waitlist" => Some(AppointmentStatus::Scheduled),
+            _ => None,
+        }
+    }
+
+    /// Returns `true` when converting this status to FHIR R4 and back loses
+    /// information (`None` and `Rescheduled`).
+    pub fn is_fhir_mapping_lossy(&self) -> bool {
+        matches!(self, AppointmentStatus::None | AppointmentStatus::Rescheduled)
+    }
+}
+
 /// Type of appointment
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -243,6 +291,42 @@ pub fn get_appointments_needing_reminders(
     appointments
 }
 
+impl Appointment {
+    /// Validate participant distinctness and scheduling time bounds before
+    /// FHIR R4 export or storage.
+    ///
+    /// Rules:
+    /// - `patient != provider`
+    /// - `scheduled_at > 0`
+    /// - `duration_minutes` in `1..=480`
+    /// - `scheduled_at + duration_minutes * 60` does not overflow `u64`
+    ///
+    /// Complexity: O(1) time and space.
+    pub fn validate_participants_and_time(&self) -> bool {
+        if self.patient == self.provider {
+            return false;
+        }
+        if self.scheduled_at == 0 {
+            return false;
+        }
+        if self.duration_minutes == 0 || self.duration_minutes > 480 {
+            return false;
+        }
+        let duration_secs = u64::from(self.duration_minutes) * 60;
+        self.scheduled_at.checked_add(duration_secs).is_some()
+    }
+
+    /// Compute the FHIR R4 `end` Unix timestamp from `scheduled_at` and
+    /// `duration_minutes`, returning `None` on invalid time/duration.
+    pub fn end_timestamp(&self) -> Option<u64> {
+        if !self.validate_participants_and_time() {
+            return None;
+        }
+        self.scheduled_at
+            .checked_add(u64::from(self.duration_minutes) * 60)
+    }
+}
+
 /// Marks an appointment's reminder as sent
 pub fn mark_reminder_sent(env: &Env, appointment_id: u64) -> Option<Appointment> {
     let key = (APPT_RECORD, appointment_id);
@@ -254,5 +338,103 @@ pub fn mark_reminder_sent(env: &Env, appointment_id: u64) -> Option<Appointment>
         Some(appointment)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+
+    #[test]
+    fn fhir_r4_status_round_trip_covers_every_variant() {
+        let exact = [
+            (AppointmentStatus::Scheduled, "pending"),
+            (AppointmentStatus::Confirmed, "booked"),
+            (AppointmentStatus::Completed, "fulfilled"),
+            (AppointmentStatus::Cancelled, "cancelled"),
+            (AppointmentStatus::NoShow, "noshow"),
+        ];
+        for (status, code) in exact {
+            assert_eq!(status.to_fhir_r4_status(), code);
+            assert_eq!(AppointmentStatus::from_fhir_r4_status(code), Some(status.clone()));
+            assert!(!status.is_fhir_mapping_lossy());
+        }
+
+        // Lossy mappings documented in docs/appointment-scheduling.md
+        assert_eq!(AppointmentStatus::None.to_fhir_r4_status(), "proposed");
+        assert_eq!(
+            AppointmentStatus::from_fhir_r4_status("proposed"),
+            Some(AppointmentStatus::None)
+        );
+        assert!(AppointmentStatus::None.is_fhir_mapping_lossy());
+
+        assert_eq!(AppointmentStatus::Rescheduled.to_fhir_r4_status(), "pending");
+        assert_eq!(
+            AppointmentStatus::from_fhir_r4_status("pending"),
+            Some(AppointmentStatus::Scheduled)
+        );
+        assert!(AppointmentStatus::Rescheduled.is_fhir_mapping_lossy());
+
+        // Additional R4 codes collapse cleanly into RetinaX statuses.
+        assert_eq!(
+            AppointmentStatus::from_fhir_r4_status("arrived"),
+            Some(AppointmentStatus::Confirmed)
+        );
+        assert_eq!(
+            AppointmentStatus::from_fhir_r4_status("checked-in"),
+            Some(AppointmentStatus::Confirmed)
+        );
+        assert_eq!(
+            AppointmentStatus::from_fhir_r4_status("entered-in-error"),
+            Some(AppointmentStatus::Cancelled)
+        );
+        assert_eq!(
+            AppointmentStatus::from_fhir_r4_status("waitlist"),
+            Some(AppointmentStatus::Scheduled)
+        );
+        assert_eq!(AppointmentStatus::from_fhir_r4_status("unknown"), None);
+    }
+
+    #[test]
+    fn validate_participants_and_time_checks_bounds() {
+        let env = Env::default();
+        let patient = Address::generate(&env);
+        let provider = Address::generate(&env);
+        let mut appt = Appointment {
+            id: 1,
+            patient: patient.clone(),
+            provider: provider.clone(),
+            appointment_type: AppointmentType::Examination,
+            scheduled_at: 1_700_000_000,
+            duration_minutes: 30,
+            status: AppointmentStatus::Scheduled,
+            notes: None,
+            created_at: 1_699_999_000,
+            updated_at: 1_699_999_000,
+            verified_at: None,
+            verified_by: None,
+            reminder_sent: false,
+        };
+        assert!(appt.validate_participants_and_time());
+        assert_eq!(appt.end_timestamp(), Some(1_700_001_800));
+
+        // Same participant rejected.
+        appt.provider = patient.clone();
+        assert!(!appt.validate_participants_and_time());
+        appt.provider = provider;
+
+        // Invalid durations rejected.
+        appt.duration_minutes = 0;
+        assert!(!appt.validate_participants_and_time());
+        appt.duration_minutes = 481;
+        assert!(!appt.validate_participants_and_time());
+        appt.duration_minutes = 30;
+
+        // Zero or overflowing start timestamp rejected.
+        appt.scheduled_at = 0;
+        assert!(!appt.validate_participants_and_time());
+        appt.scheduled_at = u64::MAX;
+        assert!(!appt.validate_participants_and_time());
     }
 }

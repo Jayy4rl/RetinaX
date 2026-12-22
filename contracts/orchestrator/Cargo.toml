@@ -32,3 +32,8 @@ testutils = ["soroban-sdk/testutils"]
 name = "auth_test"
 path = "tests/auth_test.rs"
 required-features = ["testutils"]
+
+# Workflow-template integration tests (#583).
+[[test]]
+name = "orchestrator_test"
+path = "tests/orchestrator_test.rs"

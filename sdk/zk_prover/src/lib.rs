@@ -1,20 +1,100 @@
 #![no_std]
 
+extern crate alloc;
+
 pub mod circuit;
+pub mod groth16;
 
+use ark_bn254::Fr;
+use ark_ff::PrimeField;
 use circuit::{AccessWitness, ZkAccessCircuit};
+use groth16::{g1_to_bytes, g2_to_bytes, prove, setup, toxic_waste_from_seed, Groth16Proof, ProvingKey, ToxicWaste};
 use soroban_sdk::{Address, Env};
-use zk_verifier::{AccessRequest, ZkAccessHelper};
+use zk_verifier::{vk::VerificationKey, AccessRequest, ZkAccessHelper};
 
-/// Generates a mock `AccessRequest` compatible with the on-chain Verification logic.
+/// Deterministic setup seed used by [`generate_proof`] and [`verification_key`].
 ///
-/// In a real ZK application, this would invoke a prover backend (like SnarkJS or
-/// an arkworks implementation) using the provided `witness` to compute Groth16 points
-/// `a`, `b`, and `c`, as well as validating that the witness satisfies the `circuit`.
+/// Production deployments should call [`ZkProver::new`] with the secret seed
+/// output from a trusted setup ceremony and register [`ZkProver::verification_key`]
+/// on-chain via `ZkVerifierContract::set_verification_key`.
+pub const DEFAULT_SETUP_SEED: [u8; 32] = [0x52; 32];
+
+/// Client-side Groth16 prover for the ZK access circuit.
+pub struct ZkProver {
+    pub proving_key: ProvingKey,
+    pub verification_key: VerificationKey,
+    pub waste: ToxicWaste,
+}
+
+impl ZkProver {
+    /// Runs the circuit-specific Groth16 setup from a 32-byte toxic-waste seed.
+    pub fn new(env: &Env, seed: [u8; 32]) -> Self {
+        let waste = toxic_waste_from_seed(&seed);
+        let cs = ZkAccessCircuit::build_cs(Fr::from(0u64));
+        let (proving_key, verification_key) = setup(env, cs, &waste);
+        Self {
+            proving_key,
+            verification_key,
+            waste,
+        }
+    }
+
+    /// Returns the verification key matching this prover's proving key.
+    pub fn verification_key(&self, env: &Env) -> VerificationKey {
+        let mut ic = soroban_sdk::Vec::new(env);
+        for point in self.verification_key.ic.iter() {
+            ic.push_back(point.clone());
+        }
+        VerificationKey {
+            alpha_g1: self.verification_key.alpha_g1.clone(),
+            beta_g2: self.verification_key.beta_g2.clone(),
+            gamma_g2: self.verification_key.gamma_g2.clone(),
+            delta_g2: self.verification_key.delta_g2.clone(),
+            ic,
+        }
+    }
+
+    /// Generates a real Groth16 proof for `witness` bound to `public_inputs`.
+    pub fn generate_proof(
+        &self,
+        env: &Env,
+        user: Address,
+        resource_id: [u8; 32],
+        witness: &AccessWitness,
+        public_inputs: &[&[u8; 32]],
+        expires_at: u64,
+    ) -> AccessRequest {
+        let secret = Fr::from_be_bytes_mod_order(&witness.secret);
+        let cs = ZkAccessCircuit::witness_cs(secret).expect("access circuit witness synthesis");
+        let mut assigned = cs.borrow_mut().expect("constraint system");
+        if let Some(&pi) = public_inputs.first() {
+            assigned.instance_assignment[1] = Fr::from_be_bytes_mod_order(pi);
+        }
+        drop(assigned);
+
+        let proof: Groth16Proof = prove(&self.proving_key, cs);
+        ZkAccessHelper::create_request(
+            env,
+            user,
+            resource_id,
+            g1_to_bytes(&proof.a),
+            g2_to_bytes(&proof.b),
+            g1_to_bytes(&proof.c),
+            public_inputs,
+            expires_at,
+        )
+    }
+}
+
+/// Returns the verification key for the default setup seed.
+pub fn verification_key(env: &Env) -> VerificationKey {
+    ZkProver::new(env, DEFAULT_SETUP_SEED).verification_key(env)
+}
+
+/// Generates a real Groth16 proof using the default setup.
 ///
-/// Because the target `ZkVerifierContract` currently verifies proofs by checking if
-/// the first byte of `a.x` and `c.x` and the first public input is `1`, this Prover SDK
-/// simply outputs bytes conforming to that logic depending on whether the `witness` is valid.
+/// The private `witness` stays on the client; only the resulting proof points and
+/// public inputs are placed in the returned [`AccessRequest`].
 pub fn generate_proof(
     env: &Env,
     user: Address,
@@ -23,47 +103,24 @@ pub fn generate_proof(
     public_inputs: &[&[u8; 32]],
     expires_at: u64,
 ) -> AccessRequest {
-    // Check if the circuit logic dictates this is a valid proof formulation.
-    let is_valid = ZkAccessCircuit::validate(&witness, public_inputs);
+    let prover = ZkProver::new(env, DEFAULT_SETUP_SEED);
+    prover.generate_proof(env, user, resource_id, &witness, public_inputs, expires_at)
+}
 
-    // Default template (matching structural requirements for BN254 non-degenerate shapes).
-    let mut proof_a = [0u8; 64];
-    let mut proof_b = [0u8; 128];
-    let mut proof_c = [0u8; 64];
+/// Convenience helper returning the 32-byte public commitment for a witness secret.
+pub fn commitment_for_secret(secret: &[u8; 32]) -> [u8; 32] {
+    let secret_fr = Fr::from_be_bytes_mod_order(secret);
+    let commitment = ZkAccessCircuit::commitment(secret_fr);
+    let mut le = [0u8; 32];
+    use ark_serialize::CanonicalSerialize;
+    commitment
+        .serialize_compressed(&mut le[..])
+        .expect("Fr serialization");
+    le.reverse();
+    le
+}
 
-    // Common non-degenerate bytes for B to avoid `MalformedG2Point` or `DegenerateProof`
-    proof_b[0] = 1;
-    proof_b[32] = 0x02;
-    proof_b[64] = 0x03;
-    proof_b[96] = 0x04;
-
-    if is_valid {
-        // Mock valid
-        proof_a[0] = 1; // passes proof.a.x.get(0) == 1
-        proof_a[32] = 0x02;
-
-        proof_c[0] = 1; // passes proof.c.x.get(0) == 1
-        proof_c[32] = 0x02;
-
-        // Note: The verifier also expects public_inputs[0][0] == 1,
-        // which must be provided by the caller in `public_inputs` explicitly
-    } else {
-        // Mock invalid (structurally okay, but pairing/validation logic will fail).
-        proof_a[0] = 0xFF; // fails proof.a.x.get(0) == 1
-        proof_a[32] = 0x02;
-
-        proof_c[0] = 0xFF;
-        proof_c[32] = 0x02;
-    }
-
-    ZkAccessHelper::create_request(
-        env,
-        user,
-        resource_id,
-        proof_a,
-        proof_b,
-        proof_c,
-        public_inputs,
-        expires_at,
-    )
+/// Returns the number of constraints in the access circuit.
+pub fn circuit_constraint_count() -> usize {
+    ZkAccessCircuit::num_constraints()
 }

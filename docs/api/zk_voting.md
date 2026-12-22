@@ -344,6 +344,27 @@ ZK Voting may integrate with:
 - **Staking Contract** — To verify voter eligibility (stakeholder voting)
 - **Treasury** — For outcome-dependent fund allocation
 
+## Multiple Ballots & Time Windows (#607)
+
+A single `ZkVoting` deployment can run any number of concurrent ballots:
+
+- `create_ballot(admin, option_count, open_time, close_time) -> Result<BallotId, VoteError>`
+  allocates a monotonic `BallotId` (starting at `1`; `0` is reserved for the
+  legacy `initialize` ballot). Requires `option_count >= 2` and
+  `close_time > open_time`.
+- State (`Ballot`, `Tally`, `Nullifier`, `MerkleRoot`, `VerificationKey`) is
+  keyed by `BallotId`, so two ballots run concurrently with independent admins,
+  eligible-voter roots, verification keys, nullifiers, and tallies.
+- Voting is allowed only during `[open_time, close_time)` and while not closed
+  early via `close_ballot_by_id`.
+- Per-ballot entry points: `get_ballot`, `set_ballot_merkle_root`,
+  `set_ballot_verification_key`, `get_ballot_verification_key`,
+  `close_ballot_by_id`, `cast_vote_on_ballot`, `get_ballot_results`,
+  `is_ballot_nullifier_used`, `get_ballot_merkle_root`.
+- Existing single-ballot entry points (`initialize`, `cast_vote`, `get_results`,
+  etc.) continue to operate on `DEFAULT_BALLOT_ID = 0`.
+- New `VoteError` variants: `BallotNotFound = 7`, `InvalidTimeWindow = 8`.
+
 ---
 
 ## Related Documentation

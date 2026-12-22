@@ -551,6 +551,16 @@ pub fn publish_provider_verified(
     env.events().publish(topics, data);
 }
 
+/// Publishes an event when a provider's profile is updated.
+pub fn publish_provider_updated(env: &Env, provider: Address) {
+    let topics = (symbol_short!("PROV_UPD"), provider.clone());
+    let data = ProviderUpdatedEvent {
+        provider,
+        timestamp: env.ledger().timestamp(),
+    };
+    env.events().publish(topics, data);
+}
+
 pub fn publish_batch_access_granted(env: &Env, patient: Address, count: u32) {
     let topics = (symbol_short!("BATCH_A"), patient.clone());
     let data = BatchAccessGrantedEvent {
@@ -1787,6 +1797,81 @@ pub fn publish_record_purged(env: &Env, record_id: u64) {
     let topics = (symbol_short!("REC_PURG"), record_id);
     let data = RecordPurgedEvent {
         record_id,
+        timestamp: env.ledger().timestamp(),
+    };
+    env.events().publish(topics, data);
+}
+
+/// Event published when guardian access is granted.
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardianAccessGrantedEvent {
+    pub dependent: Address,
+    pub guardian: Address,
+    pub scope: crate::access_grants::GuardianScope,
+    pub expires_at: Option<u64>,
+    pub timestamp: u64,
+}
+
+/// Event published when guardian access is revoked.
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardianAccessRevokedEvent {
+    pub dependent: Address,
+    pub guardian: Address,
+    pub timestamp: u64,
+}
+
+/// Event published when control is transferred from guardians to dependent.
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardianControlTransferredEvent {
+    pub dependent: Address,
+    pub timestamp: u64,
+}
+
+/// Publishes an event when guardian access is granted.
+pub fn publish_guardian_access_granted(
+    env: &Env,
+    dependent: Address,
+    guardian: Address,
+    scope: crate::access_grants::GuardianScope,
+    expires_at: Option<u64>,
+) {
+    let topics = (symbol_short!("GRD_GRT"), dependent.clone(), guardian.clone());
+    let data = GuardianAccessGrantedEvent {
+        dependent,
+        guardian,
+        scope,
+        expires_at,
+        timestamp: env.ledger().timestamp(),
+    };
+    env.events().publish(topics, data);
+}
+
+/// Publishes an event when guardian access is revoked.
+pub fn publish_guardian_access_revoked(
+    env: &Env,
+    dependent: Address,
+    guardian: Address,
+) {
+    let topics = (symbol_short!("GRD_REV"), dependent.clone(), guardian.clone());
+    let data = GuardianAccessRevokedEvent {
+        dependent,
+        guardian,
+        timestamp: env.ledger().timestamp(),
+    };
+    env.events().publish(topics, data);
+}
+
+/// Publishes an event when control is transferred from guardians.
+pub fn publish_guardian_control_transferred(
+    env: &Env,
+    dependent: Address,
+) {
+    let topics = (symbol_short!("GRD_TRNS"), dependent.clone());
+    let data = GuardianControlTransferredEvent {
+        dependent,
         timestamp: env.ledger().timestamp(),
     };
     env.events().publish(topics, data);

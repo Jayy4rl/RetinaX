@@ -12,6 +12,19 @@ In normal operation, both parties conclude the channel via `cooperative_close`, 
 
 ---
 
+## 1.1 Signatures
+
+Every state change that needs the agreement of both parties is verified on-chain with `env.crypto().ed25519_verify`:
+
+- **Keys.** `open_channel`, `open_channel_with_timeout` and `open_multi_hop` take the patient's and the provider's Ed25519 public keys (`patient_key`, `provider_key`) and store them on the channel.
+- **One canonical message.** `signing_message(channel_id, op, value, nonce)` returns the bytes both parties sign: `"RetinaX-StateChannel-v1" || op || network_id || contract_address (XDR) || channel_id || value || nonce`, all integers big-endian. `op` is `1` (cooperative close, `value` = final balance), `2` (rebalance, `value` = new capacity) or `3` (dispute state, `value` = balance). Binding the network, contract and channel stops a signature being replayed elsewhere.
+- **`cooperative_close(channel_id, balance, nonce, patient_sig, provider_sig)`** needs valid signatures from **both** keys over `op = 1` and a `nonce` greater than the channel's current nonce (otherwise `InvalidNonce`).
+- **`rebalance(channel_id, new_capacity, patient_sig, provider_sig)`** needs both signatures over `op = 2` with `nonce = channel nonce + 1`; the channel nonce is then incremented, so the same signatures cannot be used twice.
+- **`submit_fraud_proof(channel_id, nonce, balance, signature)`** needs a signature over `op = 3` by the party that started the unilateral close (the closer): a newer state the closer signed proves the closing state was stale. Nonces must still be strictly greater than the channel's.
+- An invalid signature makes the call fail (the host traps), so it cannot change state.
+
+Both public keys are chosen by whoever opens the channel, so the provider should check its own key is the one registered before relying on the channel.
+
 ## 2. Dispute Window & Protocol Lifecycle
 
 ```
@@ -43,7 +56,7 @@ In normal operation, both parties conclude the channel via `cooperative_close`, 
 - The dispute window defines the duration during which the non-closing counterparty can defend against a stale state submission.
 - **Configurability**:
   - Global default: `86,400` seconds (1 day), configurable by admin via `set_dispute_window(admin, window_secs)`.
-  - Per-channel override: Channels opened via `open_channel_with_timeout(patient, provider, capacity, dispute_window)` store a custom dispute window.
+  - Per-channel override: Channels opened via `open_channel_with_timeout(patient, provider, capacity, dispute_window, patient_key, provider_key)` store a custom dispute window.
 - During the dispute window, any invocation of `settle` is rejected with `CommonError::ChallengePeriodActive`.
 
 ### What Does a Fraud Proof Do During the Window?
@@ -57,3 +70,80 @@ In normal operation, both parties conclude the channel via `cooperative_close`, 
 - Either participant (or an automated keeper) calls `settle(env, channel_id)`.
 - The contract updates status to `ChannelStatus::Closed`, triggers settlement batch processing, and finalizes balances on-chain.
 - **Result**: Even if a counterparty vanishes permanently, the channel unlocks and settles upon dispute window expiry.
+
+---
+
+## 3. Settling Records into `vision_records`
+
+A channel carries record inputs (`BatchRecordInput { patient, record_type, data_hash }`)
+off-chain. Settlement writes them into `vision_records` and checks them against a
+root both parties agreed to.
+
+1. **Commit** — while the channel is `Open`, patient and provider both authorize
+   `commit_records(channel_id, root, count)`. A later commitment replaces an
+   earlier one. `compute_records_root(records)` returns the root the contract
+   expects.
+2. **Close** — `cooperative_close` or `unilateral_close` as before.
+3. **Settle** — anyone calls `settle(channel_id, records)`; the `vision_records`
+   call needs the channel provider's authorization.
+   * With a commitment: `records` must have the committed length, every
+     `patient` must be the channel's patient, and the recomputed root must
+     match (`InvalidSignature` otherwise). The batch goes to
+     `vision_records::add_records`; if that call fails, settlement reverts and
+     the channel is not closed, so it can be retried.
+   * Without a commitment: `records` must be empty and nothing is written.
+4. **Read back** — `settle` returns the new record ids, and
+   `get_settled_records(channel_id)` returns them later. `CH_SETL` is emitted
+   with the number of records written.
+
+**Merkle root.** Leaves are `sha256(0x00 || xdr(record))`; inner nodes are
+`sha256(0x01 || left || right)`; an odd node at the end of a level is carried up
+unchanged. Order matters: the same records in a different order give a
+different root.
+
+`settle(channel_id)` now takes the records as a second argument and returns
+`Vec<u64>`; callers of the old one-argument form must be updated.
+
+---
+
+## 4. Multi-Hop Channels & Hash Time-Locked Updates (#605)
+
+`open_multi_hop` creates channels carrying an `intermediary` address used to
+link a two-hop route:
+
+- **Hop 1 (`in_channel`):** `patient -> intermediary` (`provider == intermediary`,
+  `intermediary == Some(intermediary)`).
+- **Hop 2 (`out_channel`):** `intermediary -> provider` (`patient == intermediary`,
+  `intermediary == Some(intermediary)`).
+
+### What the Intermediary Authorizes & Risks
+
+- The intermediary calls `require_auth()` via `lock_htlc` on **hop 2**,
+  committing `out_amount` of its own outgoing channel capacity under a
+  `hash_lock = sha256(preimage)` until `out_timelock`.
+- **Liquidity & timing risk:** If `out_timelock >= in_timelock`, the final
+  recipient could reveal the preimage on hop 2 right before expiry and leave the
+  intermediary unable to claim hop 1 before the sender refunds it. The contract
+  therefore rejects settlement unless **`now < out_timelock < in_timelock`**.
+- **Fee margin:** `in_amount >= out_amount` is enforced; equal amounts give zero
+  fee, and any difference compensates the intermediary for routing.
+
+### Entry Points
+
+1. `lock_htlc(channel_id, amount, hash_lock, timelock)` — requires
+   `channel.patient` auth, an `Open` multi-hop channel, `amount > 0`,
+   `timelock > now`, and `balance + locked + amount <= capacity`.
+2. `settle_two_hop(in_channel_id, out_channel_id, hash_lock, preimage)` —
+   verifies `sha256(preimage) == hash_lock`, matching intermediary linkage,
+   unexpired ordered timelocks, and `in_amount >= out_amount`. Because Soroban
+   commits or rolls back the entire invocation atomically, either **both** hops
+   update balance/nonce and transition to `HtlcStatus::Claimed`, or neither
+   changes state.
+3. `refund_htlc(channel_id, hash_lock)` — permissionless once
+   `now >= timelock`; marks the HTLC `Refunded` and releases reserved liquidity.
+4. `get_htlc`, `get_channel`, `get_locked_amount` — O(1) read helpers.
+
+All HTLC records are stored under `(HTLC, channel_id, hash_lock)` and reserved
+totals under `(HTLC_LCK, channel_id)`, leaving the `Channel` struct layout
+unchanged. `cooperative_close` checks `balance + locked <= capacity` so active
+HTLC reserves cannot be double-spent.

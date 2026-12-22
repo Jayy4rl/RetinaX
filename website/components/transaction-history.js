@@ -5,8 +5,8 @@
    Fetches from Soroban RPC invocation history or accepts entries prop.
    Renders with audit-log-table patterns.
 
-   The component does not fetch data itself by default. Set the `entries` property
-   to render them, or it will attempt to use window.SorobanRPC.getHistory().
+   The component does not fetch data itself. Set the `entries` property to render
+   them; app.js sets it from SorobanRPC.getHistory() after every invocation.
 
    Entry shape (from SorobanRPC.invocationHistory):
      { action, microContract, contractAddress, status, timestamp, error }
@@ -17,6 +17,30 @@
   else root.TransactionHistory = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+
+  /**
+   * Translate through window.RetinaXI18n when the loader is present; otherwise use the
+   * English fallback. `{name}` placeholders are filled from `vars` in both cases.
+   */
+  function tr(key, fallback, vars) {
+    const i18n = typeof self !== 'undefined' ? self.RetinaXI18n : undefined;
+    const text = i18n && typeof i18n.t === 'function' ? i18n.t(key, vars, fallback) : fallback;
+    return String(text).replace(/\{(\w+)\}/g, function (match, name) {
+      return vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+    });
+  }
+
+  /** Escape text for insertion into the static shell markup. */
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  /** Translate and escape. */
+  function trh(key, fallback, vars) {
+    return esc(tr(key, fallback, vars));
+  }
 
   const ElementBase = typeof HTMLElement !== 'undefined' ? HTMLElement : function () {};
   const DEFAULT_PAGE_SIZE = 10;
@@ -33,7 +57,7 @@
 
   // Turns a YYYY-MM-DD value from a date input into the first and last second of that UTC day.
   function dayBounds(value) {
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value || ''))) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return null;
     const start = Date.parse(`${value}T00:00:00Z`) / 1000;
     if (Number.isNaN(start)) return null;
     return { start, end: start + DAY_SECONDS - 1 };
@@ -87,10 +111,15 @@
     };
   }
 
-  /** Maps a status to a human-readable label. */
+  /** Maps a status to a human-readable, translated label. */
   function statusLabel(status) {
-    const map = { success: 'Confirmed', error: 'Failed', pending: 'Pending' };
-    return map[String(status).toLowerCase()] || String(status);
+    const map = {
+      success: ['components.tx.statusSuccess', 'Confirmed'],
+      error: ['components.tx.statusError', 'Failed'],
+      pending: ['components.tx.statusPending', 'Pending'],
+    };
+    const known = map[String(status).toLowerCase()];
+    return known ? tr(known[0], known[1]) : String(status);
   }
 
   /** Truncate middle of address/hash for UI display */
@@ -116,6 +145,7 @@
       this._pageInfo = null;
       this._prev = null;
       this._next = null;
+      this._onLanguageChange = () => this.rebuild();
     }
 
     get entries() {
@@ -130,33 +160,74 @@
 
     connectedCallback() {
       if (!this._body) this.buildShell();
+      document.addEventListener('retinax:languagechange', this._onLanguageChange);
       this.refresh();
     }
 
+    disconnectedCallback() {
+      document.removeEventListener('retinax:languagechange', this._onLanguageChange);
+    }
+
+    // Rebuilds the controls in the current language, keeping the visitor's filters.
+    rebuild() {
+      this.buildShell();
+      this.querySelector('.transaction-history__search').value = this._filters.search;
+      this.querySelector('.transaction-history__from').value = this._filters.from;
+      this.querySelector('.transaction-history__to').value = this._filters.to;
+      this.refresh();
+    }
+
+    // Builds the controls once. Only the rows, summary, and pager are re-rendered afterwards,
+    // so the search field keeps focus while the visitor types.
     buildShell() {
       this.innerHTML =
         '<div class="transaction-history">' +
         '<form class="transaction-history__filters" role="search">' +
-        '<label>Search action or contract' +
-        '<input type="search" class="transaction-history__search" placeholder="e.g. grant_access"></label>' +
+        '<label>' +
+        trh('components.tx.search', 'Search action or contract') +
+        '<input type="search" class="transaction-history__search" placeholder="' +
+        trh('components.tx.searchPlaceholder', 'e.g. grant_access') +
+        '">' +
         '</label>' +
-        '<label>From<input type="date" class="transaction-history__from"></label>' +
-        '<label>To<input type="date" class="transaction-history__to"></label>' +
+        '<label>' +
+        trh('components.common.from', 'From') +
+        '<input type="date" class="transaction-history__from"></label>' +
+        '<label>' +
+        trh('components.common.to', 'To') +
+        '<input type="date" class="transaction-history__to"></label>' +
         '</form>' +
         '<p class="transaction-history__summary" aria-live="polite"></p>' +
         '<div class="transaction-history__scroll"><table>' +
-        '<caption>Contract Invocations</caption>' +
+        '<caption>' +
+        trh('components.tx.caption', 'Contract Invocations') +
+        '</caption>' +
         '<thead><tr>' +
-        '<th scope="col">Timestamp</th><th scope="col">Action</th>' +
-        '<th scope="col">Micro-Contract</th><th scope="col">Contract</th>' +
-        '<th scope="col">Status</th>' +
+        '<th scope="col">' +
+        trh('components.common.timestamp', 'Timestamp') +
+        '</th><th scope="col">' +
+        trh('components.common.action', 'Action') +
+        '</th>' +
+        '<th scope="col">' +
+        trh('components.tx.microContract', 'Micro-Contract') +
+        '</th><th scope="col">' +
+        trh('components.tx.contract', 'Contract') +
+        '</th>' +
+        '<th scope="col">' +
+        trh('components.tx.status', 'Status') +
+        '</th>' +
         '</tr></thead>' +
         '<tbody class="transaction-history__body"></tbody>' +
         '</table></div>' +
-        '<nav class="transaction-history__pager" aria-label="Transaction history pages">' +
-        '<button type="button" class="transaction-history__prev">Previous</button>' +
+        '<nav class="transaction-history__pager" aria-label="' +
+        trh('components.tx.pagesLabel', 'Transaction history pages') +
+        '">' +
+        '<button type="button" class="transaction-history__prev">' +
+        trh('components.common.previous', 'Previous') +
+        '</button>' +
         '<span class="transaction-history__page-info" aria-live="polite"></span>' +
-        '<button type="button" class="transaction-history__next">Next</button>' +
+        '<button type="button" class="transaction-history__next">' +
+        trh('components.common.next', 'Next') +
+        '</button>' +
         '</nav>' +
         '</div>';
 
@@ -196,10 +267,6 @@
 
     refresh() {
       if (!this._body) return;
-      // If no entries prop set, try to fetch from SorobanRPC
-      if (this._entries.length === 0 && typeof window !== 'undefined' && window.SorobanRPC) {
-        this._entries = window.SorobanRPC.getHistory() || [];
-      }
       const filtered = filterEntries(this._entries, this._filters);
       const view = paginate(filtered, this._page, DEFAULT_PAGE_SIZE);
       this._page = view.page;
@@ -212,11 +279,20 @@
       }
 
       if (view.total === 0) {
-        this._summary.textContent = 'No matching contract invocations found.';
+        this._summary.textContent = tr(
+          'components.tx.noMatch',
+          'No matching contract invocations found.'
+        );
       } else {
-        this._summary.textContent = `${view.total} ${view.total === 1 ? 'invocation' : 'invocations'}`;
+        this._summary.textContent =
+          view.total === 1
+            ? tr('components.tx.countOne', '1 invocation')
+            : tr('components.tx.countMany', '{count} invocations', { count: view.total });
       }
-      this._pageInfo.textContent = `Page ${view.page} of ${view.pageCount}`;
+      this._pageInfo.textContent = tr('components.common.pageOf', 'Page {page} of {pageCount}', {
+        page: view.page,
+        pageCount: view.pageCount,
+      });
       this._prev.disabled = view.page <= 1;
       this._next.disabled = view.page >= view.pageCount;
     }
@@ -224,21 +300,29 @@
     buildRow(entry) {
       const row = document.createElement('tr');
       const cells = [
-        ['Timestamp', formatTimestamp(entry.timestamp)],
-        ['Action', entry.action || '-'],
-        ['Micro-Contract', entry.microContract || '-'],
-        ['Contract', entry.contractAddress ? truncateMiddle(entry.contractAddress) : '-'],
+        [tr('components.common.timestamp', 'Timestamp'), formatTimestamp(entry.timestamp)],
+        [tr('components.common.action', 'Action'), entry.action || '-'],
+        [tr('components.tx.microContract', 'Micro-Contract'), entry.microContract || '-'],
         [
-          'Status',
-          `<span class="status-${statusClass(entry.status)}">${statusLabel(entry.status)}</span>`,
+          tr('components.tx.contract', 'Contract'),
+          entry.contractAddress ? truncateMiddle(String(entry.contractAddress)) : '-',
         ],
       ];
       cells.forEach(([label, value]) => {
         const cell = document.createElement('td');
         cell.setAttribute('data-label', label);
-        cell.innerHTML = value === undefined || value === null ? '' : String(value);
+        // textContent keeps invocation data as plain text, never as markup.
+        cell.textContent = String(value);
         row.appendChild(cell);
       });
+
+      const statusCell = document.createElement('td');
+      statusCell.setAttribute('data-label', tr('components.tx.status', 'Status'));
+      const badge = document.createElement('span');
+      badge.className = `status-${statusClass(entry.status)}`;
+      badge.textContent = statusLabel(entry.status);
+      statusCell.appendChild(badge);
+      row.appendChild(statusCell);
       return row;
     }
 
@@ -247,7 +331,7 @@
       const cell = document.createElement('td');
       cell.colSpan = 5;
       cell.className = 'transaction-history__empty';
-      cell.textContent = 'No contract invocations to show.';
+      cell.textContent = tr('components.tx.empty', 'No contract invocations to show.');
       row.appendChild(cell);
       return row;
     }

@@ -12,6 +12,8 @@ use soroban_sdk::{testutils::Address as _, Address, BytesN, Env, Vec};
 use zk_verifier::verifier::{G1Point, G2Point, Proof};
 use zk_verifier::vk::VerificationKey;
 use zk_verifier::{AccessRequest, ContractError, ZkVerifierContract, ZkVerifierContractClient};
+#[path = "real_fixtures.rs"]
+mod real_fixtures;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -28,57 +30,12 @@ fn setup(env: &Env) -> (ZkVerifierContractClient<'static>, Address, Address) {
 /// Structurally valid proof (passes `validate_request` and
 /// `validate_proof_components`) — all coordinates non-zero, non-saturated.
 fn valid_proof(env: &Env) -> (Proof, Vec<BytesN<32>>) {
-    let mut ax = [0u8; 32];
-    ax[0] = 1;
-    let bx = [1u8; 32];
-    let mut cx = [0u8; 32];
-    cx[0] = 1;
-    let mut pi = [0u8; 32];
-    pi[0] = 1;
-
-    let proof = Proof {
-        a: G1Point {
-            x: BytesN::from_array(env, &ax),
-            y: BytesN::from_array(env, &ax),
-        },
-        b: G2Point {
-            x: (BytesN::from_array(env, &bx), BytesN::from_array(env, &bx)),
-            y: (BytesN::from_array(env, &bx), BytesN::from_array(env, &bx)),
-        },
-        c: G1Point {
-            x: BytesN::from_array(env, &cx),
-            y: BytesN::from_array(env, &ax),
-        },
-    };
-    let mut inputs = Vec::new(env);
-    inputs.push_back(BytesN::from_array(env, &pi));
-    (proof, inputs)
+    real_fixtures::real_proof_and_inputs(env, 1)
 }
 
 /// A placeholder verification key. The mock Groth16 verifier ignores its
 /// contents; it only needs to be present so `verify_access` reaches the
 /// proof-evaluation stage instead of failing with `InvalidConfig`.
-fn sample_vk(env: &Env) -> VerificationKey {
-    let f = [1u8; 32];
-    let g1 = G1Point {
-        x: BytesN::from_array(env, &f),
-        y: BytesN::from_array(env, &f),
-    };
-    let g2 = G2Point {
-        x: (BytesN::from_array(env, &f), BytesN::from_array(env, &f)),
-        y: (BytesN::from_array(env, &f), BytesN::from_array(env, &f)),
-    };
-    let mut ic = Vec::new(env);
-    ic.push_back(g1.clone());
-    VerificationKey {
-        alpha_g1: g1,
-        beta_g2: g2.clone(),
-        gamma_g2: g2.clone(),
-        delta_g2: g2,
-        ic,
-    }
-}
-
 fn make_request(
     env: &Env,
     user: Address,
@@ -95,8 +52,6 @@ fn make_request(
         nonce,
     }
 }
-
-// ── Admin transfer: propose / accept / cancel ─────────────────────────────────
 
 #[test]
 fn propose_admin_requires_current_admin() {
@@ -304,7 +259,7 @@ fn verify_access_rate_limited_after_quota_exhausted() {
 
     // 1 request per 100-second window.
     client.set_rate_limit_config(&admin, &1, &100);
-    client.set_verification_key(&admin, &sample_vk(&env));
+    client.set_verification_key(&admin, &real_fixtures::real_vk(&env));
 
     // First call succeeds (mock verifier accepts) and commits the rate-limit
     // counter along with the nonce increment.

@@ -53,6 +53,8 @@ pub enum VaultError {
     AssetLimitReached = 14,
     /// The token reported no increase in custody for a deposit.
     DepositNotReceived = 15,
+    /// The contract is paused; key and fund operations are disabled.
+    Paused = 16,
 }
 
 #[contracttype]
@@ -82,6 +84,32 @@ impl VaultContract {
         Ok(())
     }
 
+    // ── Emergency pause ─────────────────────────────────────────────────────────
+
+    /// Pause key and fund operations (admin only).
+    ///
+    /// Blocked while paused: vault configuration, key reconstruction, emergency
+    /// approvals and reconstruction, key rotation, dead-man release, migration,
+    /// asset allow-list changes, deposits and vault-to-vault transfers. Read
+    /// functions, `touch_activity` and owner `withdraw` (an exit) stay open.
+    pub fn pause(env: Env, admin: Address) -> Result<(), VaultError> {
+        Self::require_admin(&env, &admin)?;
+        common::pausable::pause(&env, &admin);
+        Ok(())
+    }
+
+    /// Lift the emergency pause (admin only).
+    pub fn unpause(env: Env, admin: Address) -> Result<(), VaultError> {
+        Self::require_admin(&env, &admin)?;
+        common::pausable::unpause(&env, &admin);
+        Ok(())
+    }
+
+    /// Returns `true` while the emergency pause is active.
+    pub fn is_paused(env: Env) -> bool {
+        common::pausable::is_paused(&env)
+    }
+
     pub fn configure_vault(
         env: Env,
         owner: Address,
@@ -93,6 +121,7 @@ impl VaultContract {
         secret_seed: BytesN<32>,
         grace_period_secs: Option<u64>,
     ) -> Result<VaultSnapshot, VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_init(&env)?;
         owner.require_auth();
 
@@ -137,9 +166,10 @@ impl VaultContract {
         env.storage()
             .persistent()
             .set(&(VAULT, owner.clone()), &record);
-        env.storage()
-            .persistent()
-            .set(&(symbol_short!("GRACE"), owner.clone()), &policy.grace_period_secs);
+        env.storage().persistent().set(
+            &(symbol_short!("GRACE"), owner.clone()),
+            &policy.grace_period_secs,
+        );
 
         let shares = sss::split(
             secret_seed.to_array(),
@@ -175,6 +205,7 @@ impl VaultContract {
         owner: Address,
         shares: Vec<VaultShare>,
     ) -> Result<BytesN<32>, VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_init(&env)?;
         requester.require_auth();
 
@@ -210,6 +241,7 @@ impl VaultContract {
         guardian: Address,
         owner: Address,
     ) -> Result<(), VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_init(&env)?;
         guardian.require_auth();
 
@@ -228,6 +260,7 @@ impl VaultContract {
     }
 
     pub fn emergency_reconstruct(env: Env, owner: Address) -> Result<BytesN<32>, VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_init(&env)?;
 
         let record = Self::get_vault_record(&env, &owner)?;
@@ -279,6 +312,7 @@ impl VaultContract {
         owner: Address,
         new_seed: BytesN<32>,
     ) -> Result<RotationEvent, VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_init(&env)?;
         owner.require_auth();
 
@@ -321,9 +355,10 @@ impl VaultContract {
         env.storage()
             .persistent()
             .set(&(VAULT, owner.clone()), &record);
-        env.storage()
-            .persistent()
-            .set(&(symbol_short!("GRACE"), owner.clone()), &policy.grace_period_secs);
+        env.storage().persistent().set(
+            &(symbol_short!("GRACE"), owner.clone()),
+            &policy.grace_period_secs,
+        );
 
         Ok(RotationEvent {
             owner,
@@ -345,15 +380,14 @@ impl VaultContract {
     }
 
     pub fn trigger_deadman_release(env: Env, owner: Address) -> Result<bool, VaultError> {
+        Self::require_not_paused(&env)?;
         let record = Self::get_vault_record(&env, &owner)?;
         let grace_override: Option<u64> = env
             .storage()
             .persistent()
             .get(&(symbol_short!("GRACE"), owner.clone()));
         let grace = grace_override.unwrap_or(record.policy.grace_period_secs);
-        let effective_release_at = record
-            .deadman_release_at
-            .saturating_add(grace);
+        let effective_release_at = record.deadman_release_at.saturating_add(grace);
         if env.ledger().timestamp() < effective_release_at {
             return Err(VaultError::DeadmanNotReady);
         }
@@ -379,6 +413,27 @@ impl VaultContract {
     /// idempotent.
     pub fn migrate_vault(env: Env, owner: Address) -> Result<(), VaultError> {
         if let Some((modern, true)) = Self::load_vault_record(&env, &owner) {
+        Self::require_not_paused(&env)?;
+        if let Some(legacy) = env
+            .storage()
+            .persistent()
+            .get::<_, common::LegacyVaultRecord>(&(VAULT, owner.clone()))
+        {
+            let modern = VaultRecord {
+                owner: legacy.owner.clone(),
+                epoch: legacy.epoch,
+                policy: VaultPolicy {
+                    threshold: legacy.policy.threshold,
+                    shard_count: legacy.policy.shard_count,
+                    emergency_threshold: legacy.policy.emergency_threshold,
+                    inactivity_timeout_secs: legacy.policy.inactivity_timeout_secs,
+                    grace_period_secs: 0,
+                },
+                data_ref_hash: legacy.data_ref_hash,
+                created_at: legacy.created_at,
+                last_activity_at: legacy.last_activity_at,
+                deadman_release_at: legacy.deadman_release_at,
+            };
             env.storage()
                 .persistent()
                 .set(&(VAULT, owner.clone()), &modern);
@@ -438,6 +493,7 @@ impl VaultContract {
     /// Approve a token contract for deposits and vault-to-vault transfers.
     /// Idempotent. Admin only.
     pub fn add_supported_asset(env: Env, admin: Address, asset: Address) -> Result<(), VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_admin(&env, &admin)?;
         if accounting::add_supported(&env, &asset)? {
             #[allow(deprecated)]
@@ -454,6 +510,7 @@ impl VaultContract {
         admin: Address,
         asset: Address,
     ) -> Result<(), VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_admin(&env, &admin)?;
         if accounting::remove_supported(&env, &asset) {
             #[allow(deprecated)]
@@ -481,6 +538,7 @@ impl VaultContract {
         asset: Address,
         amount: i128,
     ) -> Result<LedgerEntry, VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_init(&env)?;
         owner.require_auth();
         Self::require_vault(&env, &owner)?;
@@ -552,6 +610,7 @@ impl VaultContract {
         asset: Address,
         amount: i128,
     ) -> Result<TransferReceipt, VaultError> {
+        Self::require_not_paused(&env)?;
         Self::require_init(&env)?;
         from.require_auth();
         if from == to {
@@ -639,6 +698,10 @@ impl VaultContract {
         }
         admin.require_auth();
         Ok(())
+    }
+
+    fn require_not_paused(env: &Env) -> Result<(), VaultError> {
+        common::pausable::require_not_paused(env).map_err(|_| VaultError::Paused)
     }
 
     fn require_vault(env: &Env, owner: &Address) -> Result<(), VaultError> {

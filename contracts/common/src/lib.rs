@@ -39,6 +39,7 @@ pub mod concurrency;
 pub mod conflict_resolver;
 #[cfg(feature = "std")]
 pub mod consent;
+pub mod hardening_592_595_601_602;
 pub mod keys;
 /// On-chain DAG provenance data model and storage primitives.
 /// Feature-gated: only compiled when the `provenance` feature is enabled.
@@ -83,6 +84,8 @@ pub mod session;
 #[cfg(feature = "state-machine")]
 pub mod state_machine;
 pub mod transaction;
+pub mod ttl;
+pub mod upgrade;
 pub mod vault_types;
 pub mod vector_clock;
 #[cfg(test)]
