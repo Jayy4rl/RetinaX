@@ -8,6 +8,12 @@ publish = false
 [dependencies]
 soroban-sdk = "25.0.0"
 zk_verifier = { path = "../../contracts/zk_verifier" }
+ark-bn254 = { version = "0.5", default-features = false }
+ark-ec = { version = "0.5", default-features = false }
+ark-ff = { version = "0.5", default-features = false }
+ark-poly = { version = "0.5", default-features = false }
+ark-relations = { version = "0.5", default-features = false }
+ark-serialize = { version = "0.5", default-features = false }
 
 [dev-dependencies]
 soroban-sdk = { version = "25.0.0", features = ["testutils"] }

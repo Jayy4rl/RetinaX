@@ -7,6 +7,8 @@ use soroban_sdk::{testutils::Address as _, Address, BytesN, Env, Vec};
 use zk_verifier::verifier::{G1Point, G2Point, Proof};
 use zk_verifier::vk::VerificationKey;
 use zk_verifier::{AccessRequest, ContractError, ZkVerifierContract, ZkVerifierContractClient};
+#[path = "real_fixtures.rs"]
+mod real_fixtures;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -18,63 +20,13 @@ fn setup(env: &Env) -> (ZkVerifierContractClient<'static>, Address, Address) {
     let user = Address::generate(env);
     client.initialize(&admin);
 
-    // Register a placeholder VK (the mock verifier ignores its contents) so
-    // verify_access reaches the proof-evaluation stage instead of failing
-    // with InvalidConfig.
-    let f = [1u8; 32];
-    let g1 = G1Point {
-        x: BytesN::from_array(env, &f),
-        y: BytesN::from_array(env, &f),
-    };
-    let g2 = G2Point {
-        x: (BytesN::from_array(env, &f), BytesN::from_array(env, &f)),
-        y: (BytesN::from_array(env, &f), BytesN::from_array(env, &f)),
-    };
-    let mut ic = Vec::new(env);
-    ic.push_back(g1.clone());
-    client.set_verification_key(
-        &admin,
-        &VerificationKey {
-            alpha_g1: g1,
-            beta_g2: g2.clone(),
-            gamma_g2: g2.clone(),
-            delta_g2: g2,
-            ic,
-        },
-    );
+    client.set_verification_key(&admin, &real_fixtures::real_vk(env));
 
     (client, admin, user)
 }
 
-/// Build a proof that passes the mock verifier:
-/// a.x[0]==1, c.x[0]==1, public_inputs[0][0]==1
 fn valid_proof_and_inputs(env: &Env) -> (Proof, Vec<BytesN<32>>) {
-    let mut ax = [0u8; 32];
-    ax[0] = 1;
-    let mut cx = [0u8; 32];
-    cx[0] = 1;
-    let mut pi = [0u8; 32];
-    pi[0] = 1;
-    // G2: all limbs non-zero so validate_proof_components passes
-    let bx = [1u8; 32];
-
-    let proof = Proof {
-        a: G1Point {
-            x: BytesN::from_array(env, &ax),
-            y: BytesN::from_array(env, &ax),
-        },
-        b: G2Point {
-            x: (BytesN::from_array(env, &bx), BytesN::from_array(env, &bx)),
-            y: (BytesN::from_array(env, &bx), BytesN::from_array(env, &bx)),
-        },
-        c: G1Point {
-            x: BytesN::from_array(env, &cx),
-            y: BytesN::from_array(env, &ax),
-        },
-    };
-    let mut inputs = Vec::new(env);
-    inputs.push_back(BytesN::from_array(env, &pi));
-    (proof, inputs)
+    real_fixtures::real_proof_and_inputs(env, 2)
 }
 
 fn make_request(

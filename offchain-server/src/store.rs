@@ -161,3 +161,60 @@ impl AuditLogStore for MemoryStore {
         Ok(())
     }
 }
+
+// ── #626: audit-event indexer cursor stored with events ───────────────────────
+/// Cursor key used to resume polling from where a restart left off.
+pub const INDEXER_CURSOR_KEY: &str = "audit_indexer_cursor";
+
+/// Idempotently store a batch of audit events coming from Soroban RPC `getEvents`.
+/// The unique constraint on `(contract_id, ledger_sequence, topic_hash)` prevents
+/// duplicates even if the server restarts mid-batch.
+pub async fn upsert_audit_events(
+    pool: &sqlx::PgPool,
+    events: &[AuditEvent],
+) -> Result<usize, StoreError> {
+    let mut inserted = 0usize;
+    for ev in events {
+        let result = sqlx::query!(
+            r#"INSERT INTO audit_events
+                 (patient_id, event_type, resource_id, actor, timestamp, contract_id, ledger_sequence)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)
+               ON CONFLICT DO NOTHING"#,
+            ev.patient_id,
+            ev.event_type,
+            ev.resource_id,
+            ev.actor,
+            ev.timestamp,
+            ev.contract_id,
+            ev.ledger_sequence,
+        )
+        .execute(pool)
+        .await
+        .map_err(|e| StoreError(e.to_string()))?;
+        inserted += result.rows_affected() as usize;
+    }
+    Ok(inserted)
+}
+
+/// Persist the current Soroban RPC paging cursor so a restart resumes here.
+pub async fn save_cursor(pool: &sqlx::PgPool, cursor: &str) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO kv_store (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        INDEXER_CURSOR_KEY,
+        cursor,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| StoreError(e.to_string()))?;
+    Ok(())
+}
+
+/// Load the last saved cursor, returning `None` on a fresh database.
+pub async fn load_cursor(pool: &sqlx::PgPool) -> Result<Option<String>, StoreError> {
+    let row = sqlx::query!("SELECT value FROM kv_store WHERE key = $1", INDEXER_CURSOR_KEY)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| StoreError(e.to_string()))?;
+    Ok(row.map(|r| r.value))
+}

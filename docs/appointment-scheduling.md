@@ -573,18 +573,58 @@ Appointments can be linked to vision records:
    - Prepare based on appointment type
    - Access records via normal access controls
 
+## FHIR R4 Appointment Mapping (#610)
+
+`vision_records::appointment::AppointmentStatus` maps to the HL7 FHIR R4
+[`AppointmentStatus`](http://hl7.org/fhir/R4/valueset-appointmentstatus.html)
+value set via `to_fhir_r4_status` / `from_fhir_r4_status`. The `fhir` contract
+validates R4 `Appointment` payloads with `validate_appointment`.
+
+### Status Mapping
+
+| RetinaX `AppointmentStatus` | FHIR R4 `status` | Round-trip | Notes |
+|---|---|---|---|
+| `None` | `proposed` | **Lossy** | Internal history sentinel ("no previous status"). R4 requires `status` (`1..1`). |
+| `Scheduled` | `pending` | Exact | Initial booking awaiting confirmation. |
+| `Confirmed` | `booked` | Exact | Confirmed booking. |
+| `Completed` | `fulfilled` | Exact | Appointment complete. |
+| `Cancelled` | `cancelled` | Exact | Cancelled booking. |
+| `NoShow` | `noshow` | Exact | Participant did not appear. |
+| `Rescheduled` | `pending` | **Lossy** | R4 has no `rescheduled` code; maps back to `Scheduled`. Keep history entries for auditability. |
+
+Additional FHIR R4 codes accepted by `from_fhir_r4_status` (all lossy because
+RetinaX has no dedicated variants):
+
+| FHIR R4 `status` | RetinaX `AppointmentStatus` |
+|---|---|
+| `arrived` | `Confirmed` |
+| `checked-in` | `Confirmed` |
+| `entered-in-error` | `Cancelled` |
+| `waitlist` | `Scheduled` |
+
+### Validation Rules
+
+`fhir::validation::validate_appointment_r4` enforces the HL7 FHIR R4 invariants:
+
+- **`id`**: opaque resource ID (1–64 ASCII alphanumeric, `-`, `.`).
+- **`participant` (`1..=20`) / `app-1`**: each entry must specify `actor_id`
+  (opaque ID) and/or `participant_type` (code).
+- **`app-2`**: `start` and `end` must both be set (non-zero) or both absent (`0`).
+- **`app-3`**: missing `start`/`end` is allowed only for `proposed`, `cancelled`,
+  or `waitlist`.
+- **Time ordering & duration**: when set, `end > start`; when
+  `minutes_duration > 0`, it must be `1..=480` and
+  `minutes_duration * 60 <= end - start`.
+- **`app-4`**: `cancelation_reason_code` is allowed only for `cancelled` or
+  `noshow`, and must be a code (no free text).
+
+On the `vision_records` side, `Appointment::validate_participants_and_time`
+verifies `patient != provider`, `scheduled_at > 0`, `duration_minutes` in
+`1..=480`, and non-overflowing `end_timestamp()`.
+
 ## Future Enhancements
 
-Potential improvements to the appointment system:
-
-1. **Recurring Appointments**: Support for recurring appointment series
-2. **Waitlist Management**: Queue system for appointment slots
-3. **Availability Checking**: Real-time provider availability
-4. **Automated Reminders**: Scheduled reminder jobs
-5. **Appointment Slots**: Time slot management
-6. **Integration with Calendar**: External calendar sync
-7. **No-Show Tracking**: Automatic no-show detection
-8. **Cancellation Policies**: Time-based cancellation rules
+Plans are kept in the [roadmap](roadmap.md).
 
 ## Compliance
 

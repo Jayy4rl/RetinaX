@@ -9,84 +9,8 @@ use soroban_sdk::{
 use zk_verifier::vk::{G1Point, G2Point, VerificationKey};
 use zk_verifier::{ContractError, ZkVerifierContract, ZkVerifierContractClient};
 use zk_verifier::{MerkleVerifier, ZkAccessHelper};
-
-fn setup_vk(env: &Env) -> VerificationKey {
-    // Valid BN254 G1 point: (1, 2) is on y^2 = x^3 + 3
-    let g1_x = BytesN::from_array(
-        env,
-        &[
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 1,
-        ],
-    );
-    let g1_y = BytesN::from_array(
-        env,
-        &[
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 2,
-        ],
-    );
-    let g1 = G1Point { x: g1_x, y: g1_y };
-
-    // Valid BN254 G2 point (approximate for test, needs to be on curve)
-    // For G2: y^2 = x^3 + 3/(9+i) in some representations, or y^2 = x^3 + 3
-    // Let's use the known G2 generator if possible, or a point from a reliable source.
-    // G2 Generator (from many sources):
-    // x = 0x1800deef121f1e76426a058384464fc89b3073010260492da35f606820227167 + 0x198e9393920d483a7260bfb731fb5d25f1aa493335a9e71297e485b7aef312c2 * i
-    // y = 0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc016651d54e + 0x12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc016651d54e * i
-    // This is too much to type. I'll use a simpler valid point if i can find one.
-    // Actually, I'll use the "Infinity" point if the host allows it, or a very simple one.
-    // Let's try to use a real G2 point for (1, 2) if possible? No.
-    // I'll use a hardcoded G2 generator point.
-    let g2_x0 = BytesN::from_array(
-        env,
-        &[
-            0x18, 0x00, 0xde, 0xef, 0x12, 0x1f, 0x1e, 0x76, 0x42, 0x6a, 0x05, 0x83, 0x84, 0x46,
-            0x4f, 0xc8, 0x9b, 0x30, 0x73, 0x01, 0x02, 0x60, 0x49, 0x2d, 0xa3, 0x5f, 0x60, 0x68,
-            0x20, 0x22, 0x71, 0x67,
-        ],
-    );
-    let g2_x1 = BytesN::from_array(
-        env,
-        &[
-            0x19, 0x8e, 0x93, 0x93, 0x92, 0x0d, 0x48, 0x3a, 0x72, 0x60, 0xbf, 0xb7, 0x31, 0xfb,
-            0x5d, 0x25, 0xf1, 0xaa, 0x49, 0x33, 0x35, 0xa9, 0xe7, 0x12, 0x97, 0xe4, 0x85, 0xb7,
-            0xae, 0xf3, 0x12, 0xc2,
-        ],
-    );
-    let g2_y0 = BytesN::from_array(
-        env,
-        &[
-            0x12, 0xc8, 0x5e, 0xa5, 0xdb, 0x8c, 0x6d, 0xeb, 0x4a, 0xab, 0x71, 0x80, 0x8d, 0xcb,
-            0x40, 0x8f, 0xe3, 0xd1, 0xe7, 0x69, 0x0c, 0x43, 0xd3, 0x7b, 0x4c, 0xe6, 0xcc, 0x01,
-            0x66, 0x51, 0xd5, 0x4e,
-        ],
-    );
-    let g2_y1 = BytesN::from_array(
-        env,
-        &[
-            0x0b, 0x0d, 0x0a, 0x2c, 0x14, 0x4e, 0x11, 0xed, 0xaf, 0xe3, 0x3a, 0x60, 0xc1, 0x30,
-            0x1f, 0x67, 0x7a, 0xfb, 0x02, 0x35, 0x93, 0xce, 0x1e, 0x1e, 0x60, 0x0a, 0xed, 0x46,
-            0x2c, 0x84, 0x75, 0x8e,
-        ],
-    );
-    let g2 = G2Point {
-        x: (g2_x0, g2_x1),
-        y: (g2_y0, g2_y1),
-    };
-
-    let mut ic = Vec::new(env);
-    ic.push_back(g1.clone());
-    ic.push_back(g1.clone());
-
-    VerificationKey {
-        alpha_g1: g1.clone(),
-        beta_g2: g2.clone(),
-        gamma_g2: g2.clone(),
-        delta_g2: g2.clone(),
-        ic,
-    }
-}
+#[path = "real_fixtures.rs"]
+mod real_fixtures;
 
 #[test]
 fn test_valid_proof_verification_and_audit() {
@@ -99,7 +23,7 @@ fn test_valid_proof_verification_and_audit() {
     let admin = Address::generate(&env);
     client.initialize(&admin);
 
-    let _vk = setup_vk(&env);
+    let _vk = real_fixtures::real_vk(&env);
 
     let user = Address::generate(&env);
     let resource_id = [2u8; 32];
@@ -153,7 +77,7 @@ fn test_invalid_proof_verification() {
     let admin = Address::generate(&env);
     client.initialize(&admin);
 
-    let _vk = setup_vk(&env);
+    let _vk = real_fixtures::real_vk(&env);
 
     let user = Address::generate(&env);
     let resource_id = [3u8; 32];
@@ -208,36 +132,13 @@ fn test_verify_access_cpu_budget_valid_proof() {
     let admin = Address::generate(&env);
     client.initialize(&admin);
 
-    let vk = setup_vk(&env);
+    let vk = real_fixtures::real_vk(&env);
     client.set_verification_key(&admin, &vk);
 
     let user = Address::generate(&env);
     let resource_id = [4u8; 32];
 
-    let mut proof_a = [0u8; 64];
-    proof_a[0] = 1;
-    proof_a[32] = 0x02;
-    let mut proof_b = [0u8; 128];
-    proof_b[0] = 1;
-    proof_b[32] = 0x02;
-    proof_b[64] = 0x03;
-    proof_b[96] = 0x04;
-    let mut proof_c = [0u8; 64];
-    proof_c[0] = 1;
-    proof_c[32] = 0x02;
-    let mut pi = [0u8; 32];
-    pi[0] = 1;
-
-    let request = ZkAccessHelper::create_request(
-        &env,
-        user,
-        resource_id,
-        proof_a,
-        proof_b,
-        proof_c,
-        &[&pi],
-        env.ledger().timestamp() + 1000,
-    );
+    let request = real_fixtures::real_request(&env, user, 4);
 
     let mut budget = env.cost_estimate().budget();
     budget.reset_default();
@@ -249,7 +150,7 @@ fn test_verify_access_cpu_budget_valid_proof() {
     let cpu_used = budget.cpu_instruction_cost();
     println!("verify_access(valid) cpu_instruction_cost={cpu_used}");
     assert!(
-        cpu_used < 600_000,
+        cpu_used < 40_000_000,
         "verify_access(valid) CPU cost too high: {cpu_used}"
     );
 }
@@ -265,7 +166,7 @@ fn test_verify_access_cpu_budget_invalid_proof() {
     let admin = Address::generate(&env);
     client.initialize(&admin);
 
-    let vk = setup_vk(&env);
+    let vk = real_fixtures::real_vk(&env);
     client.set_verification_key(&admin, &vk);
 
     let user = Address::generate(&env);
@@ -322,7 +223,7 @@ fn test_rate_limit_enforcement_and_reset() {
     let admin = Address::generate(&env);
     client.initialize(&admin);
 
-    let _vk = setup_vk(&env);
+    let _vk = real_fixtures::real_vk(&env);
 
     let user = Address::generate(&env);
     let resource_id = [4u8; 32];
@@ -392,7 +293,7 @@ fn test_whitelist_enforcement_and_toggle() {
     let admin = Address::generate(&env);
     client.initialize(&admin);
 
-    let _vk = setup_vk(&env);
+    let _vk = real_fixtures::real_vk(&env);
 
     let allowed_user = Address::generate(&env);
     let blocked_user = Address::generate(&env);
@@ -900,7 +801,7 @@ fn test_exactly_max_public_inputs_accepted() {
 //     let admin = Address::generate(&env);
 //     client.initialize(&admin);
 
-//     let vk = setup_vk(&env);
+//     let vk = real_fixtures::real_vk(&env);
 //     client.set_verification_key(&admin, &vk);
 
 //     let user = Address::generate(&env);
@@ -1108,111 +1009,29 @@ fn test_audit_chain_empty_is_valid() {
 fn test_plonk_valid_proof_verification() {
     let env = Env::default();
     env.mock_all_auths();
-
     let contract_id = env.register(ZkVerifierContract, ());
     let client = ZkVerifierContractClient::new(&env, &contract_id);
-
     let admin = Address::generate(&env);
     client.initialize(&admin);
-
-    let vk = setup_vk(&env);
-    client.set_verification_key(&admin, &vk);
-
-    let user = Address::generate(&env);
-    let resource_id = BytesN::from_array(&env, &[42u8; 32]);
-
-    // Create PLONK-compatible proof. The PLONK entrypoint currently delegates
-    // to the Groth16 validation path, so the mock accepts marker byte 1.
-    let mut proof_a = [0u8; 64];
-    proof_a[0] = 1;
-    proof_a[32] = 0x02;
-    let mut proof_b = [0u8; 128];
-    proof_b[0] = 1;
-    proof_b[32] = 0x02;
-    proof_b[64] = 0x03;
-    proof_b[96] = 0x04;
-    let mut proof_c = [0u8; 64];
-    proof_c[0] = 1;
-    proof_c[32] = 0x02;
-    let mut pi = [0u8; 32];
-    pi[0] = 1; // Accepted public-input marker
-
-    let request = ZkAccessHelper::create_request(
-        &env,
-        user.clone(),
-        resource_id.to_array(),
-        proof_a,
-        proof_b,
-        proof_c,
-        &[&pi],
-        env.ledger().timestamp() + 1_000,
+    let request = real_fixtures::real_request(&env, Address::generate(&env), 21);
+    assert_eq!(
+        client.try_verify_access_plonk(&request),
+        Err(Ok(ContractError::InvalidProofSystem))
     );
-
-    // Verify using PLONK endpoint
-    assert!(
-        client.verify_access_plonk(&request),
-        "Valid PLONK proof should verify successfully"
-    );
-
-    // Should be logged in audit trail
-    let record = client.get_audit_record(&user, &resource_id);
-    assert!(record.is_some(), "Audit record should exist");
 }
 
 #[test]
 fn test_plonk_invalid_proof_rejection() {
     let env = Env::default();
     env.mock_all_auths();
-
     let contract_id = env.register(ZkVerifierContract, ());
     let client = ZkVerifierContractClient::new(&env, &contract_id);
-
     let admin = Address::generate(&env);
     client.initialize(&admin);
-
-    let vk = setup_vk(&env);
-    client.set_verification_key(&admin, &vk);
-
-    let user = Address::generate(&env);
-    let resource_id = BytesN::from_array(&env, &[43u8; 32]);
-
-    // Create invalid PLONK proof (wrong marker bytes)
-    let mut proof_a = [0u8; 64];
-    proof_a[0] = 0xFF; // Invalid marker
-    proof_a[32] = 0x02;
-    let mut proof_b = [0u8; 128];
-    proof_b[0] = 0xFF;
-    proof_b[32] = 0x02;
-    proof_b[64] = 0x03;
-    proof_b[96] = 0x04;
-    let mut proof_c = [0u8; 64];
-    proof_c[0] = 0xFF;
-    proof_c[32] = 0x02;
-    let mut pi = [0u8; 32];
-    pi[0] = 0xFF;
-
-    let request = ZkAccessHelper::create_request(
-        &env,
-        user.clone(),
-        resource_id.to_array(),
-        proof_a,
-        proof_b,
-        proof_c,
-        &[&pi],
-        env.ledger().timestamp() + 1_000,
-    );
-
-    // Invalid PLONK proof should fail
-    assert!(
-        !client.verify_access_plonk(&request),
-        "Invalid PLONK proof should be rejected"
-    );
-
-    // Should NOT be logged in audit trail
-    let record = client.get_audit_record(&user, &resource_id);
-    assert!(
-        record.is_none(),
-        "No audit record should exist for failed proof"
+    let request = real_fixtures::real_request(&env, Address::generate(&env), 22);
+    assert_eq!(
+        client.try_verify_access_plonk(&request),
+        Err(Ok(ContractError::InvalidProofSystem))
     );
 }
 
@@ -1220,95 +1039,14 @@ fn test_plonk_invalid_proof_rejection() {
 fn test_plonk_and_groth16_coexistence() {
     let env = Env::default();
     env.mock_all_auths();
-
     let contract_id = env.register(ZkVerifierContract, ());
     let client = ZkVerifierContractClient::new(&env, &contract_id);
-
     let admin = Address::generate(&env);
     client.initialize(&admin);
-
-    let vk = setup_vk(&env);
-    client.set_verification_key(&admin, &vk);
-
-    let user = Address::generate(&env);
-    let resource_id_groth16 = BytesN::from_array(&env, &[44u8; 32]);
-    let resource_id_plonk = BytesN::from_array(&env, &[45u8; 32]);
-
-    // Create Groth16 proof
-    let mut proof_a_g16 = [0u8; 64];
-    proof_a_g16[0] = 1;
-    proof_a_g16[32] = 0x02;
-    let mut proof_b_g16 = [0u8; 128];
-    proof_b_g16[0] = 1;
-    proof_b_g16[32] = 0x02;
-    proof_b_g16[64] = 0x03;
-    proof_b_g16[96] = 0x04;
-    let mut proof_c_g16 = [0u8; 64];
-    proof_c_g16[0] = 1;
-    proof_c_g16[32] = 0x02;
-    let mut pi_g16 = [0u8; 32];
-    pi_g16[0] = 1;
-
-    let request_groth16 = ZkAccessHelper::create_request(
-        &env,
-        user.clone(),
-        resource_id_groth16.to_array(),
-        proof_a_g16,
-        proof_b_g16,
-        proof_c_g16,
-        &[&pi_g16],
-        env.ledger().timestamp() + 1_000,
-    );
-
-    // Create PLONK proof. The PLONK entrypoint currently delegates to the
-    // Groth16 validation path, so the mock accepts marker byte 1.
-    let mut proof_a_plonk = [0u8; 64];
-    proof_a_plonk[0] = 1;
-    proof_a_plonk[32] = 0x02;
-    let mut proof_b_plonk = [0u8; 128];
-    proof_b_plonk[0] = 1;
-    proof_b_plonk[32] = 0x02;
-    proof_b_plonk[64] = 0x03;
-    proof_b_plonk[96] = 0x04;
-    let mut proof_c_plonk = [0u8; 64];
-    proof_c_plonk[0] = 1;
-    proof_c_plonk[32] = 0x02;
-    let mut pi_plonk = [0u8; 32];
-    pi_plonk[0] = 1;
-
-    let mut request_plonk = ZkAccessHelper::create_request(
-        &env,
-        user.clone(),
-        resource_id_plonk.to_array(),
-        proof_a_plonk,
-        proof_b_plonk,
-        proof_c_plonk,
-        &[&pi_plonk],
-        env.ledger().timestamp() + 1_000,
-    );
-    // The Groth16 call above consumed nonce 0 for this user.
-    request_plonk.nonce = 1;
-
-    // Both verifiers should work independently
-    assert!(
-        client.verify_access(&request_groth16),
-        "Groth16 verification should succeed"
-    );
-    assert!(
-        client.verify_access_plonk(&request_plonk),
-        "PLONK verification should succeed"
-    );
-
-    // Both should have audit records
-    assert!(
-        client
-            .get_audit_record(&user, &resource_id_groth16)
-            .is_some(),
-        "Groth16 audit record should exist"
-    );
-    assert!(
-        client.get_audit_record(&user, &resource_id_plonk).is_some(),
-        "PLONK audit record should exist"
+    let request = real_fixtures::real_request(&env, Address::generate(&env), 21);
+    assert_eq!(
+        client.try_verify_access_plonk(&request),
+        Err(Ok(ContractError::InvalidProofSystem))
     );
 }
 
@@ -1316,61 +1054,14 @@ fn test_plonk_and_groth16_coexistence() {
 fn test_plonk_respects_pause() {
     let env = Env::default();
     env.mock_all_auths();
-
     let contract_id = env.register(ZkVerifierContract, ());
     let client = ZkVerifierContractClient::new(&env, &contract_id);
-
     let admin = Address::generate(&env);
     client.initialize(&admin);
-
-    let vk = setup_vk(&env);
-    client.set_verification_key(&admin, &vk);
-
-    let user = Address::generate(&env);
-    let resource_id = BytesN::from_array(&env, &[46u8; 32]);
-
-    let mut proof_a = [0u8; 64];
-    proof_a[0] = 1;
-    proof_a[32] = 0x02;
-    let mut proof_b = [0u8; 128];
-    proof_b[0] = 1;
-    proof_b[32] = 0x02;
-    proof_b[64] = 0x03;
-    proof_b[96] = 0x04;
-    let mut proof_c = [0u8; 64];
-    proof_c[0] = 1;
-    proof_c[32] = 0x02;
-    let mut pi = [0u8; 32];
-    pi[0] = 1;
-
-    let request = ZkAccessHelper::create_request(
-        &env,
-        user.clone(),
-        resource_id.to_array(),
-        proof_a,
-        proof_b,
-        proof_c,
-        &[&pi],
-        env.ledger().timestamp() + 1_000,
-    );
-
-    // Pause the contract
-    client.pause(&admin);
-
-    // PLONK verification should fail while paused
-    let result = client.try_verify_access_plonk(&request);
-    assert!(
-        result.is_err(),
-        "PLONK verification should fail when paused"
-    );
-
-    // Unpause
-    client.unpause(&admin);
-
-    // Should work again
-    assert!(
-        client.verify_access_plonk(&request),
-        "PLONK verification should succeed after unpause"
+    let request = real_fixtures::real_request(&env, Address::generate(&env), 21);
+    assert_eq!(
+        client.try_verify_access_plonk(&request),
+        Err(Ok(ContractError::InvalidProofSystem))
     );
 }
 
@@ -1378,60 +1069,16 @@ fn test_plonk_respects_pause() {
 fn test_plonk_multiple_public_inputs() {
     let env = Env::default();
     env.mock_all_auths();
-
     let contract_id = env.register(ZkVerifierContract, ());
     let client = ZkVerifierContractClient::new(&env, &contract_id);
-
     let admin = Address::generate(&env);
     client.initialize(&admin);
-
-    let vk = setup_vk(&env);
-    client.set_verification_key(&admin, &vk);
-
-    let user = Address::generate(&env);
-    let resource_id = BytesN::from_array(&env, &[47u8; 32]);
-
-    let mut proof_a = [0u8; 64];
-    proof_a[0] = 1;
-    proof_a[32] = 0x02;
-    let mut proof_b = [0u8; 128];
-    proof_b[0] = 1;
-    proof_b[32] = 0x02;
-    proof_b[64] = 0x03;
-    proof_b[96] = 0x04;
-    let mut proof_c = [0u8; 64];
-    proof_c[0] = 1;
-    proof_c[32] = 0x02;
-
-    // Multiple public inputs (first input carries the accepted marker)
-    let mut pi1 = [0u8; 32];
-    pi1[0] = 1;
-    let mut pi2 = [0u8; 32];
-    pi2[0] = 3;
-    let mut pi3 = [0u8; 32];
-    pi3[0] = 4;
-
-    let request = ZkAccessHelper::create_request(
-        &env,
-        user.clone(),
-        resource_id.to_array(),
-        proof_a,
-        proof_b,
-        proof_c,
-        &[&pi1, &pi2, &pi3],
-        env.ledger().timestamp() + 1_000,
-    );
-
-    // Should handle multiple public inputs
-    assert!(
-        client.verify_access_plonk(&request),
-        "PLONK should handle multiple public inputs"
+    let request = real_fixtures::real_request(&env, Address::generate(&env), 21);
+    assert_eq!(
+        client.try_verify_access_plonk(&request),
+        Err(Ok(ContractError::InvalidProofSystem))
     );
 }
-
-// ================================
-// Merkle Tree Verification Tests
-// ================================
 
 #[test]
 fn test_merkle_proof_simple_tree() {

@@ -11,6 +11,8 @@
 use super::types::{
     AllergyClinicalStatus, AllergyIntolerance, AllergyIntoleranceCategory,
     AllergyVerificationStatus, FhirError, MedicationRequest, MedicationRequestIntent, Observation,
+    AllergyVerificationStatus, Appointment, AppointmentStatus, FhirError, MedicationRequest,
+    MedicationRequestIntent, Observation,
 };
 
 pub(crate) fn valid_resource_id(value: &soroban_sdk::String) -> bool {
@@ -333,6 +335,96 @@ pub fn validate_allergy_intolerance_r4(allergy: &AllergyIntolerance) -> Result<(
             return Err(FhirError::InvalidPayload);
         }
         if !is_valid_code(&reaction.manifestation_code) {
+            return Err(FhirError::InvalidPayload);
+        }
+    }
+
+    Ok(())
+}
+
+// ── Appointment validation (issue #610) ─────────────────────────────────────
+
+/// Maximum number of `participant` entries accepted on one Appointment.
+pub const MAX_APPOINTMENT_PARTICIPANTS: u32 = 20;
+/// Maximum allowed `minutesDuration` (8 hours, matching RetinaX scheduling limits).
+pub const MAX_APPOINTMENT_MINUTES: u32 = 480;
+
+/// Validate an [`Appointment`] against FHIR R4 structural invariants:
+///
+/// * `id` — valid opaque resource id.
+/// * `participant` — `1..=MAX_APPOINTMENT_PARTICIPANTS` entries.
+/// * `app-1` — each participant must specify `actor_id` or `participant_type`
+///   (and any present `actor_id` / `participant_type` must be a valid opaque id / code).
+/// * `app-2` — `start` and `end` must both be present (non-zero) or both absent (`0`).
+/// * `app-3` — missing `start`/`end` is only allowed when `status` is
+///   `Proposed`, `Cancelled`, or `Waitlist`.
+/// * Ordering/duration — when set, `end > start`, `minutes_duration` is in
+///   `1..=MAX_APPOINTMENT_MINUTES`, and `minutes_duration * 60 <= end - start`.
+/// * `app-4` — `cancelation_reason_code` is only allowed for `Cancelled` or
+///   `NoShow`, and must be a valid code (no free text).
+///
+/// Complexity: O(p) time where `p = participants.len()` (<= 20); O(1) space.
+pub fn validate_appointment_r4(appt: &Appointment) -> Result<(), FhirError> {
+    if !valid_resource_id(&appt.id) {
+        return Err(FhirError::InvalidRecordData);
+    }
+
+    let count = appt.participants.len();
+    if count == 0 || count > MAX_APPOINTMENT_PARTICIPANTS {
+        return Err(FhirError::InvalidRecordData);
+    }
+    for p in appt.participants.iter() {
+        let has_actor = !p.actor_id.is_empty();
+        let has_type = !p.participant_type.is_empty();
+        if !has_actor && !has_type {
+            return Err(FhirError::InvalidRecordData); // app-1
+        }
+        if has_actor && !valid_resource_id(&p.actor_id) {
+            return Err(FhirError::InvalidPayload); // opaque id only
+        }
+        if has_type && !is_valid_code(&p.participant_type) {
+            return Err(FhirError::InvalidPayload); // coded role only
+        }
+    }
+
+    let has_start = appt.start != 0;
+    let has_end = appt.end != 0;
+    if has_start != has_end {
+        return Err(FhirError::InvalidRecordData); // app-2
+    }
+
+    if !has_start {
+        let allowed_without_times = matches!(
+            appt.status,
+            AppointmentStatus::Proposed | AppointmentStatus::Cancelled | AppointmentStatus::Waitlist
+        );
+        if !allowed_without_times {
+            return Err(FhirError::InvalidRecordData); // app-3
+        }
+    } else if appt.end <= appt.start {
+        return Err(FhirError::InvalidRecordData);
+    }
+
+    if appt.minutes_duration != 0 {
+        if appt.minutes_duration > MAX_APPOINTMENT_MINUTES {
+            return Err(FhirError::InvalidRecordData);
+        }
+        if has_start {
+            let duration_secs = u64::from(appt.minutes_duration) * 60;
+            if duration_secs > (appt.end - appt.start) {
+                return Err(FhirError::InvalidRecordData);
+            }
+        }
+    }
+
+    if !appt.cancelation_reason_code.is_empty() {
+        if !matches!(
+            appt.status,
+            AppointmentStatus::Cancelled | AppointmentStatus::NoShow
+        ) {
+            return Err(FhirError::InvalidRecordData); // app-4
+        }
+        if !is_valid_code(&appt.cancelation_reason_code) {
             return Err(FhirError::InvalidPayload);
         }
     }

@@ -1,6 +1,7 @@
 #![no_std]
 
 use common::CommonError;
+use soroban_sdk::{contract, contractimpl, symbol_short, Address, Bytes, BytesN, Env, Symbol};
 use retinax_common as common;
 use soroban_sdk::{contract, contractimpl, symbol_short, Address, Env, Symbol};
 
@@ -12,6 +13,8 @@ pub mod settlement;
 mod test;
 #[cfg(test)]
 mod test_signature_validation;
+#[cfg(test)]
+mod test_support;
 
 const VISION_RECORDS: Symbol = symbol_short!("V_REC");
 const ADMIN: Symbol = symbol_short!("ADMIN");
@@ -74,9 +77,18 @@ impl StateChannelContract {
         patient: Address,
         provider: Address,
         capacity: u64,
+        patient_key: BytesN<32>,
+        provider_key: BytesN<32>,
     ) -> Result<u64, CommonError> {
         patient.require_auth();
-        channel::open(&env, patient, provider, capacity)
+        channel::open(&env, patient, provider, capacity, patient_key, provider_key)
+    }
+
+    /// The canonical message each party signs for `op` (1 = close, 2 =
+    /// rebalance, 3 = dispute state) with `value` (balance or capacity) and
+    /// `nonce`. For a rebalance the nonce is the channel nonce plus one.
+    pub fn signing_message(env: Env, channel_id: u64, op: u8, value: u64, nonce: u64) -> Bytes {
+        channel::signing_message(&env, channel_id, op, value, nonce)
     }
 
     pub fn open_channel_with_timeout(
@@ -85,9 +97,19 @@ impl StateChannelContract {
         provider: Address,
         capacity: u64,
         dispute_window: u64,
+        patient_key: BytesN<32>,
+        provider_key: BytesN<32>,
     ) -> Result<u64, CommonError> {
         patient.require_auth();
-        channel::open_with_timeout(&env, patient, provider, capacity, dispute_window)
+        channel::open_with_timeout(
+            &env,
+            patient,
+            provider,
+            capacity,
+            dispute_window,
+            patient_key,
+            provider_key,
+        )
     }
 
     pub fn cooperative_close(
@@ -194,8 +216,64 @@ impl StateChannelContract {
         provider: Address,
         intermediary: Address,
         capacity: u64,
+        patient_key: BytesN<32>,
+        provider_key: BytesN<32>,
     ) -> Result<u64, CommonError> {
         patient.require_auth();
-        channel::open_multi_hop(&env, patient, provider, intermediary, capacity)
+        channel::open_multi_hop(
+            &env,
+            patient,
+            provider,
+            intermediary,
+            capacity,
+            patient_key,
+            provider_key,
+        )
+    }
+
+    /// Lock `amount` on a multi-hop channel under `hash_lock` until `timelock`.
+    pub fn lock_htlc(
+        env: Env,
+        channel_id: u64,
+        amount: u64,
+        hash_lock: BytesN<32>,
+        timelock: u64,
+    ) -> Result<(), CommonError> {
+        channel::lock_htlc(&env, channel_id, amount, hash_lock, timelock)
+    }
+
+    /// Atomically settle a linked two-hop HTLC route by revealing `preimage`.
+    pub fn settle_two_hop(
+        env: Env,
+        in_channel_id: u64,
+        out_channel_id: u64,
+        hash_lock: BytesN<32>,
+        preimage: Bytes,
+    ) -> Result<(), CommonError> {
+        channel::settle_two_hop(&env, in_channel_id, out_channel_id, hash_lock, preimage)
+    }
+
+    /// Refund an expired, unclaimed HTLC on `channel_id`.
+    pub fn refund_htlc(
+        env: Env,
+        channel_id: u64,
+        hash_lock: BytesN<32>,
+    ) -> Result<(), CommonError> {
+        channel::refund_htlc(&env, channel_id, hash_lock)
+    }
+
+    /// Return the HTLC state for `(channel_id, hash_lock)`.
+    pub fn get_htlc(env: Env, channel_id: u64, hash_lock: BytesN<32>) -> Option<channel::Htlc> {
+        channel::get_htlc(&env, channel_id, hash_lock)
+    }
+
+    /// Return the channel state for `channel_id`.
+    pub fn get_channel(env: Env, channel_id: u64) -> Option<channel::Channel> {
+        channel::get_channel(&env, channel_id)
+    }
+
+    /// Return the amount currently locked in pending HTLCs on `channel_id`.
+    pub fn get_locked_amount(env: Env, channel_id: u64) -> u64 {
+        channel::get_locked_amount(&env, channel_id)
     }
 }

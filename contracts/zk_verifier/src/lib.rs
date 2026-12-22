@@ -19,13 +19,18 @@
 //!   - Emergency pausable mechanism.
 //!   - Role-based address whitelisting.
 
+extern crate std;
+
 mod audit;
+pub mod bn254;
 pub mod events;
 pub mod helpers;
 pub mod offchain;
 pub mod plonk;
 pub mod verifier;
 pub mod vk;
+#[cfg(feature = "stark-prototype")]
+pub mod stark;
 
 pub use crate::audit::{AuditRecord, AuditTrail};
 pub use crate::events::AccessRejectedEvent;
@@ -828,10 +833,8 @@ impl ZkVerifierContract {
     /// # Complexity
     /// - **Time Complexity**: $\mathcal{O}(L)$.
     /// - **Space Complexity**: $\mathcal{O}(L)$.
-    pub fn verify_access_plonk(env: Env, request: AccessRequest) -> Result<bool, ContractError> {
-        // Until a dedicated PLONK verifier is wired, keep entrypoint parity
-        // with clients by using the Groth16 validation path.
-        Self::verify_access(env, request)
+    pub fn verify_access_plonk(_env: Env, _request: AccessRequest) -> Result<bool, ContractError> {
+        Err(ContractError::InvalidProofSystem)
     }
 
     /// Verifies cryptographic Merkle data inclusion of a leaf digest within a root commitment.

@@ -59,6 +59,31 @@
      Constants & Helpers
      ------------------------------------------------------------------ */
 
+  /**
+   * Translate through window.RetinaXI18n when the loader is present; otherwise use the
+   * English fallback. `{name}` placeholders are filled from `vars` in both cases.
+   */
+  function tr(key, fallback, vars) {
+    const i18n = typeof self !== 'undefined' ? self.RetinaXI18n : undefined;
+    const text = i18n && typeof i18n.t === 'function' ? i18n.t(key, vars, fallback) : fallback;
+    return String(text).replace(/\{(\w+)\}/g, function (match, name) {
+      return vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+    });
+  }
+
+  /** Translate and escape for insertion into an HTML template. */
+  function trh(key, fallback, vars) {
+    return escHtml(tr(key, fallback, vars));
+  }
+
+  /**
+   * Config defaults are stored in English so callers can compare them. Show the
+   * translated text when a value is missing or still the English default.
+   */
+  function shown(value, englishDefault, key) {
+    return !value || value === englishDefault ? tr(key, englishDefault) : String(value);
+  }
+
   /** Condition severity badge configurations */
   const CONDITION_SEVERITY = {
     Myopia: { cls: 'patient-card__condition--mild', icon: '👓' },
@@ -130,14 +155,16 @@
     // Minimal fallback
     try {
       const d = new Date(dateInput);
-      if (isNaN(d.getTime())) return 'recently';
+      if (isNaN(d.getTime())) return tr('components.patient.recently', 'recently');
       const diffDays = Math.floor((Date.now() - d.getTime()) / 86400000);
-      if (diffDays < 0) return `in ${Math.abs(diffDays)} days`;
-      if (diffDays < 1) return 'today';
-      if (diffDays === 1) return 'yesterday';
-      return `${diffDays} days ago`;
+      if (diffDays < 0) {
+        return tr('components.patient.inDays', 'in {count} days', { count: Math.abs(diffDays) });
+      }
+      if (diffDays < 1) return tr('components.patient.today', 'today');
+      if (diffDays === 1) return tr('components.patient.yesterday', 'yesterday');
+      return tr('components.patient.daysAgo', '{count} days ago', { count: diffDays });
     } catch (_) {
-      return 'recently';
+      return tr('components.patient.recently', 'recently');
     }
   }
 
@@ -183,23 +210,32 @@
    * @returns {string} HTML string
    */
   function buildHTML(cfg) {
-    const patientId = escHtml(cfg.patientId || 'N/A');
-    const patientName = escHtml(cfg.patientName || 'Unknown Patient');
+    // Raw values go into trh() vars (which escapes); escaped ones go straight into markup.
+    const rawId = shown(cfg.patientId, 'N/A', 'components.patient.notAvailable');
+    const rawName = shown(cfg.patientName, 'Unknown Patient', 'components.patient.unknownName');
+    const rawGender = shown(cfg.gender, 'N/A', 'components.patient.notAvailable');
+    const patientName = escHtml(rawName);
     const age = cfg.age || '—';
-    const gender = escHtml(cfg.gender || 'N/A');
     const lastVisit = fmtDate(cfg.lastVisit, 'MMM DD, YYYY');
     const nextAppt = cfg.nextAppointment
       ? fmtDate(cfg.nextAppointment, 'MMM DD, YYYY')
-      : 'None scheduled';
+      : tr('components.patient.noneScheduled', 'None scheduled');
     const nextApptTime = cfg.nextAppointment ? fmtRelative(cfg.nextAppointment) : '';
     const recentExams = cfg.recentExams || 0;
-    const careProvider = escHtml(cfg.careProvider || 'Not assigned');
+    const careProvider = escHtml(
+      shown(cfg.careProvider, 'Not assigned', 'components.patient.notAssigned')
+    );
     const accessLevel = escHtml(cfg.accessLevel || 'Read');
+    const rawAccessLabel = tr(
+      'components.patient.access.' + String(cfg.accessLevel || 'Read').toLowerCase(),
+      cfg.accessLevel || 'Read'
+    );
+    const accessLevelLabel = escHtml(rawAccessLabel);
     const showSensitive = cfg.showSensitive !== false;
 
     /* --- Build patient avatar --- */
     const avatarInner = cfg.avatarUrl
-      ? `<img src="${escHtml(cfg.avatarUrl)}" alt="${patientName} avatar" loading="lazy">`
+      ? `<img src="${escHtml(cfg.avatarUrl)}" alt="${trh('components.patient.avatarAlt', '{name} avatar', { name: rawName })}" loading="lazy">`
       : escHtml(getInitials(cfg.patientName));
 
     /* --- Build conditions list --- */
@@ -215,7 +251,7 @@
               return `<span class="patient-card__condition ${severity.cls}" aria-label="${escHtml(cond)}">${severity.icon} ${escHtml(cond)}</span>`;
             })
             .join('')
-        : '<span class="patient-card__no-data">No conditions recorded</span>';
+        : `<span class="patient-card__no-data">${trh('components.patient.noConditions', 'No conditions recorded')}</span>`;
 
     /* --- Build prescriptions --- */
     const prescriptions = parseArray(cfg.prescriptions);
@@ -233,21 +269,21 @@
           `;
             })
             .join('')
-        : '<div class="patient-card__no-data">No prescriptions recorded</div>';
+        : `<div class="patient-card__no-data">${trh('components.patient.noPrescriptions', 'No prescriptions recorded')}</div>`;
 
     return `
       <!-- Header with patient identity -->
-      <div class="patient-card__header" aria-label="Patient: ${patientName}">
+      <div class="patient-card__header" aria-label="${trh('components.patient.headerLabel', 'Patient: {name}', { name: rawName })}">
         <div class="patient-card__avatar" aria-hidden="true">${avatarInner}</div>
         <div class="patient-card__identity">
           <div class="patient-card__name">${patientName}</div>
           <div class="patient-card__meta">
-            <span class="patient-card__id">ID: ${patientId}</span>
-            <span class="patient-card__demo">${age}y ${gender}</span>
+            <span class="patient-card__id">${trh('components.patient.id', 'ID: {id}', { id: rawId })}</span>
+            <span class="patient-card__demo">${trh('components.patient.ageGender', '{age}y {gender}', { age, gender: rawGender })}</span>
           </div>
         </div>
-        <div class="patient-card__access-badge" data-level="${accessLevel.toLowerCase()}" role="status" aria-label="Access level: ${accessLevel}">
-          ${accessLevel}
+        <div class="patient-card__access-badge" data-level="${accessLevel.toLowerCase()}" role="status" aria-label="${trh('components.patient.accessLabel', 'Access level: {level}', { level: rawAccessLabel })}">
+          ${accessLevelLabel}
         </div>
       </div>
 
@@ -258,7 +294,7 @@
         <div class="patient-card__section">
           <div class="patient-card__section-label">
             <span class="patient-card__icon" aria-hidden="true">${SVG_MEDICAL}</span>
-            Care Provider
+            ${trh('components.patient.careProvider', 'Care Provider')}
           </div>
           <div class="patient-card__section-value">${careProvider}</div>
         </div>
@@ -267,7 +303,7 @@
         <div class="patient-card__section">
           <div class="patient-card__section-label">
             <span class="patient-card__icon" aria-hidden="true">${SVG_CALENDAR}</span>
-            Last Visit
+            ${trh('components.patient.lastVisit', 'Last Visit')}
           </div>
           <div class="patient-card__section-value">${escHtml(lastVisit)}</div>
         </div>
@@ -276,7 +312,7 @@
         <div class="patient-card__section">
           <div class="patient-card__section-label">
             <span class="patient-card__icon" aria-hidden="true">${SVG_CLOCK}</span>
-            Next Appointment
+            ${trh('components.patient.nextAppointment', 'Next Appointment')}
           </div>
           <div class="patient-card__section-value">
             ${escHtml(nextAppt)}
@@ -288,13 +324,13 @@
         <div class="patient-card__stats">
           <div class="patient-card__stat">
             <span class="patient-card__stat-value">${recentExams}</span>
-            <span class="patient-card__stat-label">Recent Exams</span>
+            <span class="patient-card__stat-label">${trh('components.patient.recentExams', 'Recent Exams')}</span>
           </div>
         </div>
 
         <!-- Conditions -->
         <div class="patient-card__section">
-          <div class="patient-card__section-label">Conditions</div>
+          <div class="patient-card__section-label">${trh('components.patient.conditions', 'Conditions')}</div>
           <div class="patient-card__conditions">
             ${conditionsHTML}
           </div>
@@ -305,7 +341,7 @@
           showSensitive
             ? `
           <div class="patient-card__section">
-            <div class="patient-card__section-label">Current Prescription</div>
+            <div class="patient-card__section-label">${trh('components.patient.currentPrescription', 'Current Prescription')}</div>
             <div class="patient-card__prescriptions">
               ${rxHTML}
             </div>
@@ -317,11 +353,11 @@
 
       <!-- Footer actions -->
       <div class="patient-card__footer">
-        <button class="patient-card__btn patient-card__btn--primary" aria-label="View full medical record for ${patientName}">
-          View Record
+        <button class="patient-card__btn patient-card__btn--primary" aria-label="${trh('components.patient.viewRecordLabel', 'View full medical record for {name}', { name: rawName })}">
+          ${trh('components.patient.viewRecord', 'View Record')}
         </button>
-        <button class="patient-card__btn patient-card__btn--secondary" aria-label="Schedule appointment for ${patientName}">
-          Schedule
+        <button class="patient-card__btn patient-card__btn--secondary" aria-label="${trh('components.patient.scheduleLabel', 'Schedule appointment for {name}', { name: rawName })}">
+          ${trh('components.patient.schedule', 'Schedule')}
         </button>
       </div>
     `.trim();
@@ -362,14 +398,14 @@
       <div class="patient-card__header">
         <div class="patient-card__avatar" aria-hidden="true">!</div>
         <div class="patient-card__identity">
-          <div class="patient-card__name">Unable to load patient card</div>
-          <div class="patient-card__meta">Error encountered during rendering</div>
+          <div class="patient-card__name">${trh('components.patient.errorTitle', 'Unable to load patient card')}</div>
+          <div class="patient-card__meta">${trh('components.patient.errorMeta', 'Error encountered during rendering')}</div>
         </div>
       </div>
       <div class="patient-card__error" role="alert">
         <span class="patient-card__error-icon">⚠️</span>
-        <span>${escHtml(message || 'Could not load patient data.')}</span>
-        <button type="button" class="patient-card__retry-btn" style="margin-left:auto;padding:4px 8px;border-radius:4px;border:1px solid currentColor;background:transparent;cursor:pointer;font-size:12px;">Retry</button>
+        <span>${escHtml(message || tr('components.patient.loadError', 'Could not load patient data.'))}</span>
+        <button type="button" class="patient-card__retry-btn" style="margin-left:auto;padding:4px 8px;border-radius:4px;border:1px solid currentColor;background:transparent;cursor:pointer;font-size:12px;">${trh('components.patient.retry', 'Retry')}</button>
       </div>
     `.trim();
   }
@@ -403,6 +439,13 @@
     this._cfg = cfg;
 
     this._render(cfg);
+
+    this._onLanguageChange = () => {
+      if (this._card && this._cfg) this._render(this._cfg);
+    };
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('retinax:languagechange', this._onLanguageChange);
+    }
   }
 
   /**
@@ -468,13 +511,23 @@
 
       /* Set ARIA role for the card */
       card.setAttribute('role', 'region');
-      card.setAttribute('aria-label', `Patient card: ${cfg.patientName}`);
+      card.setAttribute(
+        'aria-label',
+        tr('components.patient.regionLabel', 'Patient card: {name}', {
+          name: shown(cfg.patientName, 'Unknown Patient', 'components.patient.unknownName'),
+        })
+      );
 
       /* Inject content */
       card.innerHTML = buildHTML(cfg);
     } catch (err) {
       console.error('[PatientCard Error Boundary] Render failure:', err, { config: cfg });
-      this.showError('An unexpected error occurred while displaying patient data.');
+      this.showError(
+        tr(
+          'components.patient.renderError',
+          'An unexpected error occurred while displaying patient data.'
+        )
+      );
     }
   };
 
@@ -521,7 +574,9 @@
       this._card.innerHTML = buildHTML(this._cfg);
     } catch (err) {
       console.error('[PatientCard Error Boundary] Update failure:', err, { newOpts });
-      this.showError('Failed to update patient card information.');
+      this.showError(
+        tr('components.patient.updateError', 'Failed to update patient card information.')
+      );
     }
   };
 
@@ -529,6 +584,9 @@
    * Unmount / destroy the component, removing its DOM node.
    */
   PatientCard.prototype.destroy = function () {
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('retinax:languagechange', this._onLanguageChange);
+    }
     if (this._card && this._card.parentNode) {
       this._card.parentNode.removeChild(this._card);
     }

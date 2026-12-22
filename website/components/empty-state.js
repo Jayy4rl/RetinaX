@@ -16,6 +16,18 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  /**
+   * Translate through window.RetinaXI18n when the loader is present; otherwise use the
+   * English fallback. `{name}` placeholders are filled from `vars` in both cases.
+   */
+  function tr(key, fallback, vars) {
+    const i18n = typeof self !== 'undefined' ? self.RetinaXI18n : undefined;
+    const text = i18n && typeof i18n.t === 'function' ? i18n.t(key, vars, fallback) : fallback;
+    return String(text).replace(/\{(\w+)\}/g, function (match, name) {
+      return vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+    });
+  }
+
   const ElementBase = typeof HTMLElement !== 'undefined' ? HTMLElement : function () {};
   const DEFAULT_HEADING = 'No records yet';
   const DEFAULT_MESSAGE = 'There is nothing to show here yet.';
@@ -36,8 +48,18 @@
       return ['heading', 'message', 'action-label'];
     }
 
+    constructor() {
+      super();
+      this._onLanguageChange = () => this.render();
+    }
+
     connectedCallback() {
+      document.addEventListener('retinax:languagechange', this._onLanguageChange);
       this.render();
+    }
+
+    disconnectedCallback() {
+      document.removeEventListener('retinax:languagechange', this._onLanguageChange);
     }
 
     attributeChangedCallback(name, oldValue, newValue) {
@@ -46,8 +68,14 @@
     }
 
     render() {
-      const heading = textOrDefault(this.getAttribute('heading'), DEFAULT_HEADING);
-      const message = textOrDefault(this.getAttribute('message'), DEFAULT_MESSAGE);
+      const heading = textOrDefault(
+        this.getAttribute('heading'),
+        tr('components.empty.heading', DEFAULT_HEADING)
+      );
+      const message = textOrDefault(
+        this.getAttribute('message'),
+        tr('components.empty.message', DEFAULT_MESSAGE)
+      );
       const actionLabel = textOrDefault(this.getAttribute('action-label'), '');
 
       this.setAttribute('role', 'status');

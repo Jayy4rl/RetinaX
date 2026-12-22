@@ -528,3 +528,126 @@ fn test_proof_for_leaf_not_in_tree_is_rejected() {
         "leaf outside the tree accepted"
     );
 }
+
+// ── Multi-ballot & time-window support (issue #607) ───────────────────────────
+
+#[test]
+fn test_two_concurrent_ballots_have_independent_nullifiers_and_results() {
+    use soroban_sdk::testutils::Ledger;
+
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(1_000);
+
+    let contract_id = env.register(ZkVoting, ());
+    let client = ZkVotingClient::new(&env, &contract_id);
+    let admin1 = Address::generate(&env);
+    let admin2 = Address::generate(&env);
+
+    let b1 = client.create_ballot(&admin1, &2u32, &1_000u64, &2_000u64);
+    let b2 = client.create_ballot(&admin2, &3u32, &1_000u64, &3_000u64);
+    assert_ne!(b1, b2);
+
+    let root = merkle_tree(&env, 4).root();
+    let vk = mock_vk(&env);
+    client.set_ballot_merkle_root(&b1, &admin1, &root);
+    client.set_ballot_verification_key(&b1, &admin1, &vk);
+    client.set_ballot_merkle_root(&b2, &admin2, &root);
+    client.set_ballot_verification_key(&b2, &admin2, &vk);
+
+    // Same nullifier is independent across ballots.
+    let shared_n = nullifier(&env, 0x42);
+    let (p1, i1) = valid_proof(&env);
+    let (p2, i2) = valid_proof(&env);
+    client.cast_vote_on_ballot(&b1, &shared_n, &1u32, &p1, &i1);
+    assert!(client.is_ballot_nullifier_used(&b1, &shared_n));
+    assert!(!client.is_ballot_nullifier_used(&b2, &shared_n));
+
+    client.cast_vote_on_ballot(&b2, &shared_n, &2u32, &p2, &i2);
+    assert!(client.is_ballot_nullifier_used(&b2, &shared_n));
+
+    // Replaying on b1 still fails.
+    let (p3, i3) = valid_proof(&env);
+    assert_eq!(
+        client.try_cast_vote_on_ballot(&b1, &shared_n, &0u32, &p3, &i3),
+        Err(Ok(VoteError::NullifierAlreadyUsed))
+    );
+
+    // Results are strictly isolated per ballot.
+    let r1 = client.get_ballot_results(&b1);
+    assert_eq!(r1.option_count, 2);
+    assert_eq!(r1.tallies.get(0).unwrap(), 0);
+    assert_eq!(r1.tallies.get(1).unwrap(), 1);
+    assert!(!r1.closed);
+
+    let r2 = client.get_ballot_results(&b2);
+    assert_eq!(r2.option_count, 3);
+    assert_eq!(r2.tallies.get(0).unwrap(), 0);
+    assert_eq!(r2.tallies.get(1).unwrap(), 0);
+    assert_eq!(r2.tallies.get(2).unwrap(), 1);
+    assert!(!r2.closed);
+
+    // Cross-admin access is rejected.
+    assert_eq!(
+        client.try_close_ballot_by_id(&b1, &admin2),
+        Err(Ok(VoteError::Unauthorized))
+    );
+}
+
+#[test]
+fn test_ballot_open_and_close_times_are_enforced() {
+    use soroban_sdk::testutils::Ledger;
+
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(500);
+
+    let contract_id = env.register(ZkVoting, ());
+    let client = ZkVotingClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+
+    // Invalid time windows and option counts are rejected.
+    assert_eq!(
+        client.try_create_ballot(&admin, &2u32, &1_000u64, &1_000u64),
+        Err(Ok(VoteError::InvalidTimeWindow))
+    );
+    assert_eq!(
+        client.try_create_ballot(&admin, &2u32, &2_000u64, &1_000u64),
+        Err(Ok(VoteError::InvalidTimeWindow))
+    );
+    assert_eq!(
+        client.try_create_ballot(&admin, &1u32, &1_000u64, &2_000u64),
+        Err(Ok(VoteError::InvalidOption))
+    );
+
+    let id = client.create_ballot(&admin, &2u32, &1_000u64, &2_000u64);
+    let root = merkle_tree(&env, 4).root();
+    // Admin may configure the ballot before open_time.
+    client.set_ballot_merkle_root(&id, &admin, &root);
+    client.set_ballot_verification_key(&id, &admin, &mock_vk(&env));
+
+    // Before open_time: rejected.
+    let (p1, i1) = valid_proof(&env);
+    assert_eq!(
+        client.try_cast_vote_on_ballot(&id, &nullifier(&env, 1), &0u32, &p1, &i1),
+        Err(Ok(VoteError::BallotNotOpen))
+    );
+
+    // At open_time (inclusive): accepted.
+    env.ledger().set_timestamp(1_000);
+    let (p2, i2) = valid_proof(&env);
+    client.cast_vote_on_ballot(&id, &nullifier(&env, 1), &0u32, &p2, &i2);
+
+    // At close_time (exclusive): rejected and results report closed.
+    env.ledger().set_timestamp(2_000);
+    let (p3, i3) = valid_proof(&env);
+    assert_eq!(
+        client.try_cast_vote_on_ballot(&id, &nullifier(&env, 2), &1u32, &p3, &i3),
+        Err(Ok(VoteError::BallotNotOpen))
+    );
+    assert!(client.get_ballot_results(&id).closed);
+    assert_eq!(
+        client.try_get_ballot(&999u64),
+        Err(Ok(VoteError::BallotNotFound))
+    );
+}

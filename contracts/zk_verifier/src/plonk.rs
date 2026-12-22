@@ -120,31 +120,13 @@ impl ZkVerifier for PlonkVerifier {
     /// - **Time Complexity**: $\mathcal{O}(L)$ where $L$ is public input count.
     /// - **Space Complexity**: $\mathcal{O}(1)$.
     fn verify_proof(
-        _env: &Env,
-        _vk: &VerificationKey,
+        env: &Env,
+        vk: &VerificationKey,
         proof: &Proof,
         public_inputs: &Vec<BytesN<32>>,
     ) -> bool {
-        if public_inputs.is_empty() {
-            return false;
-        }
-
-        // Mock PLONK verification logic
-        // In a real implementation, this would:
-        // 1. Compute challenges using Fiat-Shamir
-        // 2. Verify polynomial commitment openings
-        // 3. Check permutation argument
-        // 4. Validate quotient polynomial
-
-        // For compatibility with tests, check first bytes
-        // PLONK uses different verification equation than Groth16
-        let a_valid = proof.a.x.get(0) == Some(1) || proof.a.x.get(0) == Some(2);
-        let c_valid = proof.c.x.get(0) == Some(1) || proof.c.x.get(0) == Some(2);
-        let pi_valid = public_inputs
-            .get(0)
-            .is_some_and(|p| p.get(0) == Some(1) || p.get(0) == Some(2));
-
-        a_valid && c_valid && pi_valid
+        let _ = (env, vk, proof, public_inputs);
+        false
     }
 }
 

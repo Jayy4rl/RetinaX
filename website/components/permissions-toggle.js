@@ -18,6 +18,18 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  /**
+   * Translate through window.RetinaXI18n when the loader is present; otherwise use the
+   * English fallback. `{name}` placeholders are filled from `vars` in both cases.
+   */
+  function tr(key, fallback, vars) {
+    const i18n = typeof self !== 'undefined' ? self.RetinaXI18n : undefined;
+    const text = i18n && typeof i18n.t === 'function' ? i18n.t(key, vars, fallback) : fallback;
+    return String(text).replace(/\{(\w+)\}/g, function (match, name) {
+      return vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+    });
+  }
+
   const ElementBase = typeof HTMLElement !== 'undefined' ? HTMLElement : function () {};
 
   /**
@@ -61,7 +73,10 @@
     }
 
     render() {
-      const label = this.getAttribute('label') || this.getAttribute('permission') || 'Permission';
+      const label =
+        this.getAttribute('label') ||
+        this.getAttribute('permission') ||
+        tr('components.permissions.default', 'Permission');
       this.textContent = '';
 
       const button = document.createElement('button');

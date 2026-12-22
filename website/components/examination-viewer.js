@@ -37,6 +37,18 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  /**
+   * Translate through window.RetinaXI18n when the loader is present; otherwise use the
+   * English fallback. `{name}` placeholders are filled from `vars` in both cases.
+   */
+  function tr(key, fallback, vars) {
+    const i18n = typeof self !== 'undefined' ? self.RetinaXI18n : undefined;
+    const text = i18n && typeof i18n.t === 'function' ? i18n.t(key, vars, fallback) : fallback;
+    return String(text).replace(/\{(\w+)\}/g, function (match, name) {
+      return vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+    });
+  }
+
   const ElementBase = typeof HTMLElement !== 'undefined' ? HTMLElement : function () {};
 
   /** Normal intraocular pressure range in mmHg (commonly cited clinical bounds). */
@@ -64,11 +76,13 @@
   function classifyIop(mmHg) {
     const value = Number(mmHg);
     if (!Number.isFinite(value) || value <= 0) {
-      return { level: 'unknown', label: 'Not recorded' };
+      return { level: 'unknown', label: tr('components.exam.iopUnknown', 'Not recorded') };
     }
-    if (value < IOP_NORMAL_MIN) return { level: 'low', label: 'Below normal' };
-    if (value <= IOP_NORMAL_MAX) return { level: 'normal', label: 'Normal' };
-    return { level: 'high', label: 'Elevated' };
+    if (value < IOP_NORMAL_MIN)
+      return { level: 'low', label: tr('components.exam.iopLow', 'Below normal') };
+    if (value <= IOP_NORMAL_MAX)
+      return { level: 'normal', label: tr('components.exam.iopNormal', 'Normal') };
+    return { level: 'high', label: tr('components.exam.iopHigh', 'Elevated') };
   }
 
   /**
@@ -93,7 +107,7 @@
     return (
       '<div class="examination-viewer__iop-row">' +
       '<span class="examination-viewer__iop-eye">' +
-      eye +
+      escHtml(eye) +
       '</span>' +
       '<span class="examination-viewer__iop-value">' +
       valueOrDash(Number(mmHg) > 0 ? mmHg : null) +
@@ -121,16 +135,23 @@
     if (!iop) return '';
     return (
       '<section class="examination-viewer__section" aria-labelledby="examination-viewer-iop">' +
-      '<h3 id="examination-viewer-iop" class="examination-viewer__heading">Intraocular pressure</h3>' +
-      '<p class="examination-viewer__note">Normal range ' +
-      IOP_NORMAL_MIN +
-      '–' +
-      IOP_NORMAL_MAX +
-      ' mmHg' +
-      (iop.method ? ' · Method: ' + escHtml(iop.method) : '') +
+      '<h3 id="examination-viewer-iop" class="examination-viewer__heading">' +
+      escHtml(tr('components.exam.iopHeading', 'Intraocular pressure')) +
+      '</h3>' +
+      '<p class="examination-viewer__note">' +
+      escHtml(
+        tr('components.exam.iopRange', 'Normal range {min}–{max} mmHg', {
+          min: IOP_NORMAL_MIN,
+          max: IOP_NORMAL_MAX,
+        })
+      ) +
+      (iop.method
+        ? ' · ' +
+          escHtml(tr('components.exam.iopMethod', 'Method: {method}', { method: iop.method }))
+        : '') +
       '</p>' +
-      renderIopRow('Left eye', iop.left_eye) +
-      renderIopRow('Right eye', iop.right_eye) +
+      renderIopRow(tr('components.exam.leftEye', 'Left eye'), iop.left_eye) +
+      renderIopRow(tr('components.exam.rightEye', 'Right eye'), iop.right_eye) +
       '</section>'
     );
   }
@@ -140,17 +161,31 @@
     const uncorrected = va.uncorrected || {};
     const corrected = va.corrected || null;
     const rows = [
-      ['Left eye', uncorrected.left_eye, corrected && corrected.left_eye],
-      ['Right eye', uncorrected.right_eye, corrected && corrected.right_eye],
+      [
+        tr('components.exam.leftEye', 'Left eye'),
+        uncorrected.left_eye,
+        corrected && corrected.left_eye,
+      ],
+      [
+        tr('components.exam.rightEye', 'Right eye'),
+        uncorrected.right_eye,
+        corrected && corrected.right_eye,
+      ],
     ];
+    const uncorrectedLabel = escHtml(tr('components.exam.uncorrected', 'Uncorrected'));
+    const correctedLabel = escHtml(tr('components.exam.corrected', 'Corrected'));
     const body = rows
       .map(function (row) {
         return (
           '<tr><th scope="row">' +
-          row[0] +
-          '</th><td data-label="Uncorrected">' +
+          escHtml(row[0]) +
+          '</th><td data-label="' +
+          uncorrectedLabel +
+          '">' +
           valueOrDash(row[1]) +
-          '</td><td data-label="Corrected">' +
+          '</td><td data-label="' +
+          correctedLabel +
+          '">' +
           valueOrDash(row[2]) +
           '</td></tr>'
         );
@@ -158,10 +193,22 @@
       .join('');
     return (
       '<section class="examination-viewer__section" aria-labelledby="examination-viewer-va">' +
-      '<h3 id="examination-viewer-va" class="examination-viewer__heading">Visual acuity</h3>' +
+      '<h3 id="examination-viewer-va" class="examination-viewer__heading">' +
+      escHtml(tr('components.exam.vaHeading', 'Visual acuity')) +
+      '</h3>' +
       '<table class="examination-viewer__table">' +
-      '<caption class="examination-viewer__sr-only">Visual acuity, uncorrected compared with corrected</caption>' +
-      '<thead><tr><th scope="col">Eye</th><th scope="col">Uncorrected</th><th scope="col">Corrected</th></tr></thead>' +
+      '<caption class="examination-viewer__sr-only">' +
+      escHtml(
+        tr('components.exam.vaCaption', 'Visual acuity, uncorrected compared with corrected')
+      ) +
+      '</caption>' +
+      '<thead><tr><th scope="col">' +
+      escHtml(tr('components.exam.eye', 'Eye')) +
+      '</th><th scope="col">' +
+      uncorrectedLabel +
+      '</th><th scope="col">' +
+      correctedLabel +
+      '</th></tr></thead>' +
       '<tbody>' +
       body +
       '</tbody></table>' +
@@ -172,19 +219,21 @@
   function renderSlitLamp(slit) {
     if (!slit) return '';
     const fields = [
-      ['Cornea', slit.cornea],
-      ['Anterior chamber', slit.anterior_chamber],
-      ['Iris', slit.iris],
-      ['Lens', slit.lens],
+      [tr('components.exam.cornea', 'Cornea'), slit.cornea],
+      [tr('components.exam.anteriorChamber', 'Anterior chamber'), slit.anterior_chamber],
+      [tr('components.exam.iris', 'Iris'), slit.iris],
+      [tr('components.exam.lens', 'Lens'), slit.lens],
     ];
     const items = fields
       .map(function (f) {
-        return '<div><dt>' + f[0] + '</dt><dd>' + valueOrDash(f[1]) + '</dd></div>';
+        return '<div><dt>' + escHtml(f[0]) + '</dt><dd>' + valueOrDash(f[1]) + '</dd></div>';
       })
       .join('');
     return (
       '<section class="examination-viewer__section" aria-labelledby="examination-viewer-slit">' +
-      '<h3 id="examination-viewer-slit" class="examination-viewer__heading">Slit lamp</h3>' +
+      '<h3 id="examination-viewer-slit" class="examination-viewer__heading">' +
+      escHtml(tr('components.exam.slitHeading', 'Slit lamp')) +
+      '</h3>' +
       '<dl class="examination-viewer__grid">' +
       items +
       '</dl></section>'
@@ -199,10 +248,16 @@
    */
   function renderExamination(exam) {
     if (!exam || typeof exam !== 'object') {
-      return '<p class="examination-viewer__empty">No examination data available.</p>';
+      return (
+        '<p class="examination-viewer__empty">' +
+        escHtml(tr('components.exam.empty', 'No examination data available.')) +
+        '</p>'
+      );
     }
     const notes = exam.clinical_notes
-      ? '<section class="examination-viewer__section"><h3 class="examination-viewer__heading">Clinical notes</h3>' +
+      ? '<section class="examination-viewer__section"><h3 class="examination-viewer__heading">' +
+        escHtml(tr('components.exam.notesHeading', 'Clinical notes')) +
+        '</h3>' +
         '<p class="examination-viewer__notes">' +
         escHtml(exam.clinical_notes) +
         '</p></section>'
@@ -225,6 +280,7 @@
     constructor() {
       super();
       this._exam = null;
+      this._onLanguageChange = () => this.render();
     }
 
     get exam() {
@@ -238,7 +294,12 @@
 
     connectedCallback() {
       if (!this._exam) this._readAttribute();
+      document.addEventListener('retinax:languagechange', this._onLanguageChange);
       this.render();
+    }
+
+    disconnectedCallback() {
+      document.removeEventListener('retinax:languagechange', this._onLanguageChange);
     }
 
     attributeChangedCallback() {
@@ -260,7 +321,11 @@
 
     render() {
       this.setAttribute && this.setAttribute('role', 'region');
-      this.setAttribute && this.setAttribute('aria-label', 'Eye examination results');
+      this.setAttribute &&
+        this.setAttribute(
+          'aria-label',
+          tr('components.exam.regionLabel', 'Eye examination results')
+        );
       this.innerHTML = renderExamination(this._exam);
     }
   }

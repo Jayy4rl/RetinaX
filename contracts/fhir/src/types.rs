@@ -232,6 +232,99 @@ pub struct AllergyIntolerance {
     pub note_hash: Option<BytesN<32>>,
 }
 
+// ── Appointment (FHIR R4) ───────────────────────────────────────────────────
+
+/// FHIR R4 `Appointment.status` (`http://hl7.org/fhir/appointmentstatus`).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AppointmentStatus {
+    Proposed,
+    Pending,
+    Booked,
+    Arrived,
+    Fulfilled,
+    Cancelled,
+    NoShow,
+    EnteredInError,
+    CheckedIn,
+    Waitlist,
+}
+
+impl AppointmentStatus {
+    /// Canonical FHIR R4 status code string.
+    pub fn as_fhir_code(&self) -> &'static str {
+        match self {
+            AppointmentStatus::Proposed => "proposed",
+            AppointmentStatus::Pending => "pending",
+            AppointmentStatus::Booked => "booked",
+            AppointmentStatus::Arrived => "arrived",
+            AppointmentStatus::Fulfilled => "fulfilled",
+            AppointmentStatus::Cancelled => "cancelled",
+            AppointmentStatus::NoShow => "noshow",
+            AppointmentStatus::EnteredInError => "entered-in-error",
+            AppointmentStatus::CheckedIn => "checked-in",
+            AppointmentStatus::Waitlist => "waitlist",
+        }
+    }
+
+    /// Parse a canonical FHIR R4 status code string.
+    pub fn from_fhir_code(code: &str) -> Option<Self> {
+        match code {
+            "proposed" => Some(AppointmentStatus::Proposed),
+            "pending" => Some(AppointmentStatus::Pending),
+            "booked" => Some(AppointmentStatus::Booked),
+            "arrived" => Some(AppointmentStatus::Arrived),
+            "fulfilled" => Some(AppointmentStatus::Fulfilled),
+            "cancelled" => Some(AppointmentStatus::Cancelled),
+            "noshow" => Some(AppointmentStatus::NoShow),
+            "entered-in-error" => Some(AppointmentStatus::EnteredInError),
+            "checked-in" => Some(AppointmentStatus::CheckedIn),
+            "waitlist" => Some(AppointmentStatus::Waitlist),
+            _ => None,
+        }
+    }
+}
+
+/// FHIR R4 `Appointment.participant.status`
+/// (`http://hl7.org/fhir/participationstatus`).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ParticipantStatus {
+    Accepted,
+    Declined,
+    Tentative,
+    NeedsAction,
+}
+
+/// One `Appointment.participant` entry (opaque actor reference and/or coded role).
+///
+/// Invariant `app-1`: at least one of `actor_id` or `participant_type` must be present.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AppointmentParticipant {
+    pub actor_id: String,         // opaque Patient/Practitioner/Location id (empty = absent)
+    pub participant_type: String, // coded role (empty = absent)
+    pub status: ParticipantStatus,
+}
+
+/// FHIR R4 Appointment resource (minimal coded/metadata projection).
+///
+/// Enforces invariants `app-1` (participant actor or type), `app-2` (start and
+/// end both set or both absent), `app-3` (missing times allowed only for
+/// `proposed`, `cancelled`, or `waitlist`), and `app-4` (`cancelationReason`
+/// allowed only for `cancelled` or `noshow`). Free-text notes are omitted.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Appointment {
+    pub id: String,
+    pub status: AppointmentStatus,
+    pub start: u64,            // Unix timestamp (0 = absent)
+    pub end: u64,              // Unix timestamp (0 = absent)
+    pub minutes_duration: u32, // 0 = absent
+    pub participants: Vec<AppointmentParticipant>,
+    pub cancelation_reason_code: String, // empty = absent; coded only
+}
+
 #[soroban_sdk::contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(u32)]

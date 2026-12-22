@@ -12,9 +12,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   
   <!-- Animation Libraries (AOS + GSAP) -->
-  <link rel="stylesheet" href="https://unpkg.com/aos@next/dist/aos.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/aos@3.0.0-beta.6/dist/aos.css" integrity="sha384-6oNXtl81GMcKAnWPPXinWlPskKUQ0NGG1/XeyMfC5RgCJKPc03w0rHVt1jyoJLf0" crossorigin="anonymous" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" integrity="sha384-g4NTh/Iv5PPU4xPyhEWqPcwtNXOvdaDI8LLnyYfyNZOjKJeYQyjzQ9X5275eBjpt" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" integrity="sha384-Z3REaz79l2IaAZqJsSABtTbhjgOUYyV3p90XNnAPCSHg3EMTz1fouunq9WZRtj3d" crossorigin="anonymous"></script>
   
   <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
@@ -28,6 +28,11 @@
   <link rel="stylesheet" href="components/repo-avatar.css">
   <link rel="stylesheet" href="components/contract-address-display.css">
   <link rel="stylesheet" href="components/skeleton.css">
+  <link rel="stylesheet" href="components/empty-state.css">
+  <link rel="stylesheet" href="components/insurance-claims.css">
+  <link rel="stylesheet" href="components/access-grants.css">
+  <link rel="stylesheet" href="components/prescription-list.css">
+  <link rel="stylesheet" href="components/audit-log-table.css">
 </head>
 <body>
   <!-- Skip to Main Content Link for Keyboard & Screen Reader Users -->
@@ -37,7 +42,10 @@
   <header class="navbar" role="banner">
     <div class="container nav-container">
       <a href="#" class="brand-logo" aria-label="RetinaX Protocol Home" data-i18n-aria-label="nav.brandAria">
-        <img src="assets/logo.jpg" alt="RetinaX Logo" class="logo-img">
+        <picture>
+          <source srcset="assets/logo-128.webp 128w, assets/logo-256.webp 256w" sizes="38px" type="image/webp">
+          <img src="assets/logo.jpg" alt="RetinaX Logo" class="logo-img" width="38" height="38" decoding="async">
+        </picture>
         <span class="brand-text">RetinaX</span>
         <span class="brand-badge" aria-label="Protocol Version Soroban v23" data-i18n-aria-label="nav.brandBadgeAria">Soroban v23</span>
       </a>
@@ -51,8 +59,9 @@
       <nav class="nav-menu" id="primary-nav" aria-label="Main Navigation">
         <ul class="nav-links" role="menubar">
           <li role="none"><a href="#overview" class="nav-link" role="menuitem" aria-label="Overview section" data-i18n-aria-label="nav.overviewAria" aria-current="page" data-i18n="nav.overview">Overview</a></li>
+          <li role="none"><a href="#dashboard" class="nav-link" role="menuitem" aria-label="Dashboard section">Dashboard</a></li>
+          <li role="none"><a href="#claims" class="nav-link" role="menuitem" aria-label="Claims section">Claims</a></li>
           <li role="none"><a href="#privacy" class="nav-link" role="menuitem" aria-label="ZK Privacy section" data-i18n-aria-label="nav.privacyAria" data-i18n="nav.privacy">ZK Privacy</a></li>
-          <li role="none"><a href="#ai-oracle" class="nav-link" role="menuitem" aria-label="AI Oracle section" data-i18n-aria-label="nav.aiOracleAria" data-i18n="nav.aiOracle">AI Oracle</a></li>
           <li role="none"><a href="#demo" class="nav-link" role="menuitem" aria-label="Playground section" data-i18n-aria-label="nav.playgroundAria" data-i18n="nav.playground">Playground</a></li>
           <li role="none"><a href="#contracts" class="nav-link" role="menuitem" aria-label="Contracts section" data-i18n-aria-label="nav.contractsAria" data-i18n="nav.contracts">Contracts</a></li>
         </ul>
@@ -113,7 +122,10 @@
 
         <!-- Embedded Contextual Image 1: Clinical Eye Scanner -->
         <div class="hero-image-wrapper rx-fade-in" data-aos="fade-left" data-aos-duration="1000">
-          <img src="assets/hero.jpg" alt="Optometrist using digital eye examination scanner" class="hero-img">
+          <picture>
+            <source srcset="assets/hero-640.webp 640w, assets/hero-960.webp 960w" sizes="(max-width: 980px) 100vw, 45vw" type="image/webp">
+            <img src="assets/hero.jpg" alt="Optometrist using digital eye examination scanner" class="hero-img" width="1376" height="768" fetchpriority="high" decoding="async">
+          </picture>
           <div class="image-caption-badge">
             <span data-i18n="hero.imageCaption">🏥 Clinical Practice Verification</span>
             <span>•</span>
@@ -150,7 +162,10 @@
       <div class="feature-grid">
         <!-- Embedded Contextual Image 2: ZK Privacy Dashboard -->
         <div class="segment-img-card" data-aos="fade-right">
-          <img src="assets/privacy.jpg" alt="Zero knowledge medical privacy dashboard" class="segment-img" data-i18n-alt="privacy.imageAlt">
+          <picture>
+            <source srcset="assets/privacy-640.webp 640w, assets/privacy-960.webp 960w" sizes="(max-width: 980px) 100vw, 45vw" type="image/webp">
+            <img src="assets/privacy.jpg" alt="Zero knowledge medical privacy dashboard" class="segment-img" data-i18n-alt="privacy.imageAlt" loading="lazy" decoding="async">
+          </picture>
         </div>
 
         <div class="feature-content" data-aos="fade-left">
@@ -212,7 +227,10 @@
 
         <!-- Embedded Contextual Image 3: AI Retinal Diagnostic Suite -->
         <div class="segment-img-card" data-aos="fade-left">
-          <img src="assets/ai_oracle.jpg" alt="AI diagnostic retinal scan dashboard" class="segment-img" data-i18n-alt="aiOracle.imageAlt">
+          <picture>
+            <source srcset="assets/ai_oracle-640.webp 640w, assets/ai_oracle-960.webp 960w" sizes="(max-width: 980px) 100vw, 45vw" type="image/webp">
+            <img src="assets/ai_oracle.jpg" alt="AI diagnostic retinal scan dashboard" class="segment-img" data-i18n-alt="aiOracle.imageAlt" loading="lazy" decoding="async">
+          </picture>
         </div>
       </div>
     </div>
@@ -233,6 +251,8 @@
           <button class="demo-tab-btn" id="tab-ai" data-tab="ai" role="tab" aria-selected="false" aria-controls="panel-ai" aria-label="AI Oracle Rotation Module">🤖 3. AI Oracle Rotation</button>
           <button class="demo-tab-btn" id="tab-fhir" data-tab="fhir" role="tab" aria-selected="false" aria-controls="panel-fhir" aria-label="FHIR v4 Converter Module">🏥 4. FHIR v4 Converter</button>
           <button class="demo-tab-btn" id="tab-fetch" data-tab="fetch" role="tab" aria-selected="false" aria-controls="panel-fetch" aria-label="Data Fetching Module">📊 5. Data Fetching</button>
+          <button class="demo-tab-btn" id="tab-records" data-tab="records" role="tab" aria-selected="false" aria-controls="panel-records" aria-label="Patient Records Module" data-i18n="demo.tabRecords" data-i18n-aria-label="demo.tabRecordsAria">🩺 6. Patient Records</button>
+          <button class="demo-tab-btn" id="tab-activity" data-tab="activity" role="tab" aria-selected="false" aria-controls="panel-activity" aria-label="Contract Activity Module" data-i18n="demo.tabActivity" data-i18n-aria-label="demo.tabActivityAria">🧾 7. Activity</button>
         </div>
 
         <div class="demo-body">
@@ -447,6 +467,56 @@ get_role(user: G...)</pre>
               </div>
             </div>
           </div>
+          <!-- Panel 6: Patient Records (#579) — sample data, rendered by components/ -->
+          <div class="demo-tab-panel records-panel" id="panel-records" role="tabpanel" aria-labelledby="tab-records" tabindex="0">
+            <div class="records-panel__column">
+              <h3 data-i18n="demo.recordsTitle">Patient Records</h3>
+              <p class="records-panel__desc" data-i18n="demo.recordsDesc">Sample data showing how a record looks to a provider the patient has granted access to.</p>
+              <div id="demo-patient-card" data-patient-card
+                data-patient-id="GDEMO7PATIENT"
+                data-patient-name="Demo Patient"
+                data-age="42"
+                data-gender="F"
+                data-last-visit="2026-11-02"
+                data-conditions='["Myopia", "Astigmatism"]'
+                data-prescriptions='[{"type":"OD","sphere":"-2.50","cylinder":"-0.75","axis":"180"},{"type":"OS","sphere":"-2.75","cylinder":"-0.50","axis":"175"}]'
+                data-recent-exams="3"
+                data-care-provider="RetinaX Demo Clinic"
+                data-access-level="Read"></div>
+
+              <fieldset class="records-panel__consent">
+                <legend data-i18n="demo.consentTitle">Patient consent</legend>
+                <permissions-toggle permission="read_records" label="Read records" data-i18n-label="demo.consentRead" checked></permissions-toggle>
+                <permissions-toggle permission="write_records" label="Add records" data-i18n-label="demo.consentWrite"></permissions-toggle>
+                <permissions-toggle permission="share_records" label="Share with other providers" data-i18n-label="demo.consentShare"></permissions-toggle>
+                <p id="demo-consent-status" class="records-panel__status" aria-live="polite"></p>
+              </fieldset>
+            </div>
+
+            <div class="records-panel__column">
+              <examination-viewer id="demo-examination" data-exam='{"visual_acuity":{"uncorrected":{"left_eye":"20/60","right_eye":"20/50"},"corrected":{"left_eye":"20/20","right_eye":"20/20"}},"iop":{"left_eye":16,"right_eye":22,"method":"Goldmann"},"slit_lamp":{"cornea":"Clear","anterior_chamber":"Deep and quiet","iris":"Normal","lens":"Clear"}}'></examination-viewer>
+              <div id="demo-prescriptions" data-page-size="2"></div>
+            </div>
+          </div>
+
+          <!-- Panel 7: Activity (#579) — the visitor's own calls, plus a sample audit trail -->
+          <div class="demo-tab-panel demo-tab-panel--stack" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" tabindex="0">
+            <div>
+              <h3 data-i18n="demo.activityTitle">Your Contract Calls</h3>
+              <p class="records-panel__desc" data-i18n="demo.activityDesc">Every call you run in the other tabs is listed here.</p>
+              <empty-state id="demo-activity-empty"
+                heading="No contract calls yet"
+                message="Run a module in another tab and its call appears here."
+                action-label="Open Access Control"
+                data-i18n-attr="heading:demo.activityEmptyHeading,message:demo.activityEmptyMessage,action-label:demo.activityEmptyAction"></empty-state>
+              <transaction-history id="demo-transaction-history" hidden></transaction-history>
+            </div>
+            <div>
+              <h3 data-i18n="demo.auditTitle">Audit Trail</h3>
+              <p class="records-panel__desc" data-i18n="demo.auditDesc">Sample entries in the audit contract's format.</p>
+              <audit-log-table id="demo-audit-log"></audit-log-table>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -504,6 +574,84 @@ get_role(user: G...)</pre>
           ]'
         ></div>
       </div>
+    </div>
+  </section>
+
+  <!-- Patient Dashboard (assembled from existing components) -->
+  <section class="feature-segment" id="dashboard" aria-labelledby="dashboard-title">
+    <div class="container">
+      <div class="section-header" data-aos="fade-up">
+        <div class="hero-tag">Patient Dashboard</div>
+        <h2 id="dashboard-title" class="section-title">Your Health Dashboard</h2>
+        <p class="section-desc">Profile, prescriptions, access grants, and audit activity for the connected wallet. Connect a wallet to load your data from testnet configuration.</p>
+      </div>
+
+      <div id="dashboard-wallet-gate" class="dashboard-wallet-gate" role="status" aria-live="polite">
+        <p><strong>Wallet not connected.</strong> Connect your Stellar wallet to view your own dashboard data. Showing sample testnet data for preview.</p>
+      </div>
+
+      <div class="dashboard-grid" data-aos="fade-up">
+        <div class="dashboard-card dashboard-card--profile">
+          <h3 class="dashboard-card__title">Profile</h3>
+          <div class="patient-card-mount"
+               id="dashboard-patient-card"
+               data-patient-id="G...DEMO"
+               data-patient-name="Connected Patient"
+               data-age="34"
+               data-gender="F"
+               data-last-visit="2026-05-10"
+               data-next-appointment="2026-06-15T14:30:00Z"
+               data-conditions='["Myopia", "Astigmatism"]'
+               data-prescriptions='[{"type":"OD","sphere":"-2.50","cylinder":"-0.75","axis":"180"},{"type":"OS","sphere":"-2.75","cylinder":"-0.50","axis":"175"}]'
+               data-recent-exams="3"
+               data-care-provider="Dr. Smith"></div>
+        </div>
+
+        <div class="dashboard-card dashboard-card--prescriptions">
+          <h3 class="dashboard-card__title">Prescriptions</h3>
+          <div class="prescription-list-mount"
+               id="dashboard-prescriptions"
+               data-title="Active Prescriptions"
+               data-page-size="3"
+               data-prescriptions='[
+                 {"id":101,"lens_type":"SingleVision","right_eye":{"sphere":"-2.50","cylinder":"-0.75","axis":"180","add":"+1.00","pd":"32.0"},"left_eye":{"sphere":"-2.75","cylinder":"-0.50","axis":"175","add":"+1.00","pd":"31.5"}},
+                 {"id":102,"lens_type":"ContactLens","right_eye":{"sphere":"-2.25","cylinder":"-0.50","axis":"10","add":"","pd":"31.0"},"left_eye":{"sphere":"-2.50","cylinder":"-0.50","axis":"170","add":"","pd":"31.0"}}
+               ]'></div>
+        </div>
+      </div>
+
+      <div class="dashboard-grid dashboard-grid--single" data-aos="fade-up">
+        <div class="dashboard-card">
+          <h3 class="dashboard-card__title">Access Grants</h3>
+          <p class="dashboard-card__desc">Active permissions you have granted. Revoking requires a wallet signature and removes the grant on success.</p>
+          <access-grants id="dashboard-access-grants"></access-grants>
+        </div>
+      </div>
+
+      <div class="dashboard-grid dashboard-grid--single" data-aos="fade-up">
+        <div class="dashboard-card">
+          <h3 class="dashboard-card__title">Audit Log</h3>
+          <p class="dashboard-card__desc">Recent on-chain activity for your account.</p>
+          <audit-log-table id="dashboard-audit-log"></audit-log-table>
+          <p id="dashboard-audit-empty" class="dashboard-empty-note" hidden>No audit entries found for this wallet.</p>
+          <p id="dashboard-audit-error" class="dashboard-error-note" role="alert" hidden></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Insurance Claims -->
+  <section class="feature-segment alt-bg" id="claims" aria-labelledby="claims-title">
+    <div class="container">
+      <div class="section-header" data-aos="fade-up">
+        <div class="hero-tag">Insurance</div>
+        <h2 id="claims-title" class="section-title">Insurance Claims</h2>
+        <p class="section-desc">Track vision-care insurance claims, their status, and amounts.</p>
+      </div>
+      <div class="dashboard-card" data-aos="fade-up">
+        <insurance-claims id="insurance-claims-list" title="Your Claims"></insurance-claims>
+      </div>
+      <p class="dashboard-note">Demo data shown. Connect a wallet on testnet to load account claims when contract data is available.</p>
     </div>
   </section>
   </main>
@@ -605,7 +753,7 @@ get_role(user: G...)</pre>
           <ul class="footer-links">
             <li><a href="https://github.com/RetinaX-Org/RetinaX/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" aria-label="MIT License (opens in new tab)" data-i18n-aria-label="footer.licenseAria" data-i18n="footer.license">MIT License</a></li>
             <li><a href="https://github.com/RetinaX-Org/RetinaX/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer" aria-label="Contributing Guide (opens in new tab)" data-i18n-aria-label="footer.contributingAria" data-i18n="footer.contributing">Contributing Guide</a></li>
-            <li><a href="https://github.com/RetinaX-Org/RetinaX/issues" target="_blank" rel="noopener noreferrer" aria-label="Roadmap and Issues on GitHub (opens in new tab)" data-i18n-aria-label="footer.roadmapAria" data-i18n="footer.roadmap">Roadmap Issues</a></li>
+            <li><a href="https://github.com/RetinaX-Org/RetinaX/blob/main/docs/roadmap.md" target="_blank" rel="noopener noreferrer" aria-label="Roadmap and Issues on GitHub (opens in new tab)" data-i18n-aria-label="footer.roadmapAria" data-i18n="footer.roadmap">Roadmap Issues</a></li>
           </ul>
         </nav>
       </div>
@@ -638,18 +786,6 @@ get_role(user: G...)</pre>
       <a href="https://freighter.app/" target="_blank" rel="noopener noreferrer" data-i18n="wallet.install">Install Freighter</a>
     </p>
     <p class="modal-footer-text" id="wallet-status" role="status" aria-live="polite" hidden></p>
-    <div class="wallet-option" id="wallet-option-albedo">
-      <div class="wallet-info">
-        <div class="wallet-icon">A</div>
-        <span class="wallet-name" data-i18n="wallet.albedo">Albedo</span>
-      </div>
-    </div>
-    <div class="wallet-option" id="wallet-option-xbull">
-      <div class="wallet-info">
-        <div class="wallet-icon">x</div>
-        <span class="wallet-name" data-i18n="wallet.xbull">xBull Wallet</span>
-      </div>
-    </div>
     <p class="modal-footer-text"><span data-i18n="wallet.newToStellar">New to Stellar?</span> <a href="https://stellar.org/ecosystem/wallets" target="_blank" data-i18n="wallet.learnMore">Learn more about wallets</a></p>
   </modal-dialog>
 
@@ -668,7 +804,7 @@ get_role(user: G...)</pre>
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <!-- AOS Animation Initialization & Application JS -->
-  <script src="https://unpkg.com/aos@next/dist/aos.js"></script>
+  <script src="https://unpkg.com/aos@3.0.0-beta.6/dist/aos.js" integrity="sha384-ZGo5k5ISlEzWLoXyt+lnvKt9j03Z7GkxXh14zLqVy098XJhcdKHjL8pQYVMI8WiH" crossorigin="anonymous"></script>
   <!-- utils.js exposes window.RetinaXUtils for date formatting (used by RepoAvatar + app.js) -->
   <script src="utils.js"></script>
 
@@ -679,6 +815,12 @@ get_role(user: G...)</pre>
   <!-- RepoAvatar Standalone Component -->
   <script src="components/repo-avatar.js"></script>
   <script src="components/contract-address-display.js"></script>
+  <script src="components/empty-state.js"></script>
+  <script src="components/patient-card.js"></script>
+  <script src="components/prescription-list.js"></script>
+  <script src="components/audit-log-table.js"></script>
+  <script src="components/insurance-claims.js"></script>
+  <script src="components/access-grants.js"></script>
 
   <!-- i18n Loader & Contract Registry Grid -->
   <script src="i18n/loader.js"></script>
@@ -686,6 +828,15 @@ get_role(user: G...)</pre>
   <script src="components/accordion.js"></script>
   <script src="components/appointment-scheduling.js"></script>
   <script src="components/provider-directory.js"></script>
+
+  <!-- Patient Records and Activity demo tabs (#579) -->
+  <script src="components/empty-state.js"></script>
+  <script src="components/patient-card.js"></script>
+  <script src="components/examination-viewer.js"></script>
+  <script src="components/prescription-list.js"></script>
+  <script src="components/permissions-toggle.js"></script>
+  <script src="components/audit-log-table.js"></script>
+  <script src="components/transaction-history.js"></script>
 
   <!-- Connect Wallet Button Component -->
   <script src="components/connect-wallet.js"></script>
@@ -697,5 +848,7 @@ get_role(user: G...)</pre>
   <script src="components/error-feedback.js"></script>
 
   <script src="app.js"></script>
+  <script src="app.wallet.js"></script>
+  <script src="app.simulators.js"></script>
 </body>
 </html>

@@ -46,3 +46,20 @@ jobs:
       - name: Run frontend unit tests
         working-directory: website
         run: npm test
+
+  lighthouse:
+    name: Lighthouse budget (website)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Budgets live in website/lighthouserc.json; a drop below the minimum
+      # performance or accessibility score fails the check.
+      - name: Run Lighthouse CI on the static site
+        uses: treosh/lighthouse-ci-action@v12
+        with:
+          configPath: website/lighthouserc.json
+          uploadArtifacts: true

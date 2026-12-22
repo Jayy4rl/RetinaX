@@ -20,7 +20,27 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           awk -v version="$version" '$0 ~ "^## " version "([[:space:]]|$)" { found=1; next } found && /^## / { exit } found { print }' CHANGELOG.md > release-notes.md
           if [ ! -s release-notes.md ]; then printf 'Release %s\n\nSee CHANGELOG.md for details.\n' "$GITHUB_REF_NAME" > release-notes.md; fi
+      - name: Build reproducible WASM artifacts and SHA-256 hashes
+        shell: bash
+        run: bash scripts/build_release_artifacts.sh
+      - name: Append SHA-256 checksums to release notes
+        shell: bash
+        run: |
+          {
+            echo ""
+            echo "## Contract WASM SHA-256 Checksums"
+            echo ""
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+            echo ""
+            echo "See \`docs/release-management.md\` to reproduce this build and compare with an on-chain contract hash."
+          } >> release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
           body_path: release-notes.md
           generate_release_notes: true
+          files: |
+            dist/*.wasm
+            dist/SHA256SUMS.txt
+            dist/BUILD_INFO.txt

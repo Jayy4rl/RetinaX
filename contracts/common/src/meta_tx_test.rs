@@ -22,7 +22,7 @@ extern crate std;
 use ed25519_dalek::{Signer, SigningKey};
 use soroban_sdk::{
     contract, contractimpl,
-    testutils::Address as _,
+    testutils::{Address as _, Ledger},
     Address, Bytes, BytesN, Env,
 };
 
@@ -168,14 +168,15 @@ fn nonce_rejects_replay_of_the_same_meta_transaction() {
         assert_eq!(current_nonce(env, &sender), 0);
 
         // Sender bakes nonce 0 into the message, relayer submits it.
-        let first_nonce = get_and_increment_nonce(env, &sender).unwrap();
+        let first_nonce = current_nonce(env, &sender);
         assert_eq!(first_nonce, 0);
         validate_and_increment_nonce(env, &sender, first_nonce).unwrap();
-        assert_eq!(current_nonce(env, &sender), 2);
+        assert_eq!(current_nonce(env, &sender), 1);
 
         // A relayer replay of the same nonce must be rejected.
         let replay = validate_and_increment_nonce(env, &sender, first_nonce);
         assert_eq!(replay, Err(CommonError::InvalidNonce));
+        assert_eq!(current_nonce(env, &sender), 1);
     });
 }
 
@@ -185,15 +186,16 @@ fn nonces_are_scoped_per_sender_so_other_senders_are_unaffected() {
         let alice = Address::generate(env);
         let bob = Address::generate(env);
 
-        // Alice posts and burns nonce 0 twice.
-        for _ in 0..2 {
-            let n = get_and_increment_nonce(env, &alice).unwrap();
+        // Alice posts and burns nonces 0 and 1.
+        for n in 0..2 {
             validate_and_increment_nonce(env, &alice, n).unwrap();
         }
+        assert_eq!(current_nonce(env, &alice), 2);
 
         // Bob's counter is untouched.
         assert_eq!(current_nonce(env, &bob), 0);
         validate_and_increment_nonce(env, &bob, 0).unwrap();
+        assert_eq!(current_nonce(env, &bob), 1);
     });
 }
 

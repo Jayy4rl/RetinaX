@@ -70,7 +70,9 @@ website/
 ├── index.html            # Single page: markup, CDN tags, and the <script> load order
 ├── 404.html              # Not-found page served by Vercel
 ├── styles.css            # Global tokens, layout and section styles
-├── app.js                # Page bootstrap: AOS init, navigation, simulators, modal, theme toggle
+├── app.js                # Entry module: contract registry/routing, toasts, theme, page bootstrap
+├── app.wallet.js         # Freighter wallet and Soroban access-control client (classic script)
+├── app.simulators.js     # Interactive simulators, modal and navigation behaviour (classic script)
 ├── utils.js              # window.RetinaXUtils: date, FHIR, address and number formatting
 ├── prove-rate-limit.js   # Sliding-window rate limiter for proof requests (not yet loaded by index.html)
 ├── components/           # One .js and/or .css file per component, plus its .test.js
@@ -78,7 +80,7 @@ website/
 │   ├── loader.js         # window.RetinaXI18n: catalog loading and data-i18n* binding
 │   ├── en.json           # English catalog (source of truth and fallback)
 │   └── es.json           # Spanish catalog
-├── assets/               # Images and logo (served with a one-year immutable cache header)
+├── assets/               # Images: WebP variants (640w/960w) with JPEG fallbacks; immutable cache
 ├── *.test.js             # Page-level tests (simulators, routing, accessibility, i18n)
 └── package.json          # Scripts and dev dependencies only
 ```
@@ -96,7 +98,7 @@ installs only development tooling.
 
 | Library                                                         | Loaded from                                         | Purpose                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [AOS](https://michalsnik.github.io/aos/) (Animate On Scroll)    | `unpkg.com/aos@next` (CSS in `<head>`, JS at end of `<body>`) | Scroll-triggered entrance animations. Elements opt in with `data-aos="fade-up"`, `data-aos-delay`, `data-aos-duration`. Initialised once in `app.js` with `duration: 800`, `easing: 'ease-out-cubic'`, `once: true`, `offset: 100`. |
+| [AOS](https://michalsnik.github.io/aos/) (Animate On Scroll)    | `unpkg.com/aos@3.0.0-beta.6` (CSS in `<head>`, JS at end of `<body>`) | Scroll-triggered entrance animations. Elements opt in with `data-aos="fade-up"`, `data-aos-delay`, `data-aos-duration`. Initialised once in `app.js` with `duration: 800`, `easing: 'ease-out-cubic'`, `once: true`, `offset: 100`. |
 | [GSAP](https://gsap.com/) 3.12.5                                | `cdnjs.cloudflare.com` (in `<head>`)                | Script-driven animation: card hover lift, result reveals in the simulators (`gsap.fromTo`), and the hero timeline in `initGSAPAnimations()` (kept for opt-in use; AOS handles the current page).                                         |
 | GSAP ScrollTrigger 3.12.5                                       | `cdnjs.cloudflare.com` (in `<head>`)                | GSAP plugin for scroll-linked timelines. It is loaded but no script registers it yet; use it for new scroll-driven GSAP animations instead of adding another scroll library.                                                                                                                                                      |
 | Google Fonts: Fraunces, Plus Jakarta Sans, Inter, JetBrains Mono | `fonts.googleapis.com`                              | Editorial serif headings, sans-serif UI text, and monospace for addresses, hashes and code.                                                                                                                                             |
@@ -132,7 +134,9 @@ There is no bundler or module loader. Every script is a classic `<script>` tag i
 4. Components: `repo-avatar.js`, `contract-address-display.js`, `i18n/loader.js`,
    `contract-grid.js`, `accordion.js`, `connect-wallet.js`, `global-spinner.js`,
    `error-feedback.js`
-5. `app.js`, which wires everything together on `DOMContentLoaded`
+5. `app.js`, then the split page modules `app.wallet.js` and `app.simulators.js`; `app.js`
+   registers the `DOMContentLoaded` bootstrap, so the split modules only need to finish parsing
+   before that event fires.
 
 A component that depends on another script must be included after it.
 
@@ -154,7 +158,26 @@ browser global and as a CommonJS module for tests:
 
 In the browser the factory's return value becomes `window.EmptyState`; under Node it becomes
 `module.exports`. `app.js` uses a guarded `if (typeof module !== 'undefined' && module.exports)`
-block at the bottom to export its functions for tests.
+block at the bottom to export its functions for tests. The split page modules
+(`app.wallet.js`, `app.simulators.js`) have no wrapper of their own; `app.js` evaluates them inside
+that block and re-exports the merged globals, so `require('./website/app.js')` keeps working as the
+single entry point for the Node tests.
+
+## Images, CDN integrity and CI budgets
+
+`assets/` ships WebP variants (640w/960w, plus 960/1600 for the hero background) next to the JPEG
+originals, which remain as `<img>` fallbacks inside `<picture>` elements; the hero background uses
+`image-set()` in `components/hero.css`. When adding imagery, generate the same WebP sizes instead of
+shipping JPEGs alone.
+
+Every CDN `<script>` and stylesheet in `index.html` is pinned to an exact version and carries
+`integrity="sha384-..."` plus `crossorigin="anonymous"`. `website/security-assets.test.js` fails the
+`npm test` run when an external tag is missing those attributes or still points at a moving tag such
+as `aos@next`.
+
+`.github/workflows/frontend-lint.yml` also runs Lighthouse CI on every change under `website/`. The
+score budgets (performance ≥ 0.8, accessibility ≥ 0.9, best practices ≥ 0.85, SEO ≥ 0.9) live in
+`website/lighthouserc.json`; a lower score fails the job.
 
 ### Two component styles
 
@@ -383,3 +406,7 @@ each other catalog in the same pull request.
 - [ ] New strings exist in every `i18n/*.json` catalog
 - [ ] `npm run format:check`, `npm run lint` and `npm test` pass in `website/`
 - [ ] Any new CDN dependency is pinned, guarded, declared in ESLint, and listed in this guide
+
+## Component gallery
+
+Open `website/component-gallery.html` in a browser (or serve the `website/` folder) to view every website component in its main states. The gallery includes theme and language switches so contributors can verify light/dark and i18n behavior without wiring contract data.
