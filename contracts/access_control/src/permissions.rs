@@ -232,14 +232,12 @@ pub fn assign_role(
         return Err(AccessControlError::Unauthorized);
     }
 
+    // An expired assignment is treated as absent, so it can be replaced.
     let key = (ROLE_ASSIGN, user.clone());
-    if env
-        .storage()
-        .persistent()
-        .get::<_, RoleAssignment>(&key)
-        .is_some()
-    {
-        return Err(AccessControlError::AlreadyExists);
+    if let Some(existing) = env.storage().persistent().get::<_, RoleAssignment>(&key) {
+        if existing.expires_at == 0 || env.ledger().timestamp() < existing.expires_at {
+            return Err(AccessControlError::AlreadyExists);
+        }
     }
 
     let assignment = RoleAssignment {
@@ -255,6 +253,10 @@ pub fn assign_role(
         common::ttl::extend_persistent(&env, ttl_key);
     }
     clear_permission_cache(env, user);
+    env.events().publish(
+        (symbol_short!("ROLE_SET"), user.clone()),
+        (role, expires_at),
+    );
     Ok(())
 }
 
@@ -328,8 +330,16 @@ pub fn get_role(env: &Env, user: &Address) -> Role {
 /// Returns `true` if authorized, `false` otherwise.
 pub fn has_permission(env: &Env, user: &Address, permission: &Permission) -> bool {
     let cache_key = (PERM_CACHE, user.clone(), permission.clone());
-    if let Some(cached) = env.storage().temporary().get::<_, bool>(&cache_key) {
-        return cached;
+    let assignment: Option<RoleAssignment> =
+        env.storage().persistent().get(&(ROLE_ASSIGN, user.clone()));
+
+    // A time-limited role can expire without any state change, so a cached
+    // result may be stale. Skip the cache for those assignments.
+    let time_limited = assignment.as_ref().is_some_and(|a| a.expires_at != 0);
+    if !time_limited {
+        if let Some(cached) = env.storage().temporary().get::<_, bool>(&cache_key) {
+            return cached;
+        }
     }
 
     if let Some(admin) = crate::admin::get_admin(env) {
@@ -338,9 +348,6 @@ pub fn has_permission(env: &Env, user: &Address, permission: &Permission) -> boo
             return true;
         }
     }
-
-    let assignment: Option<RoleAssignment> =
-        env.storage().persistent().get(&(ROLE_ASSIGN, user.clone()));
 
     if let Some(a) = assignment {
         let now = env.ledger().timestamp();

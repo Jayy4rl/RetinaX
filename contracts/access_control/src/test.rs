@@ -694,3 +694,29 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn test_time_limited_role_expires_and_can_be_reassigned() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(1000);
+    let contract_id = env.register(AccessControlContract, ());
+    let client = AccessControlContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let locum = Address::generate(&env);
+    client.initialize(&admin);
+
+    // Role is active before expiry (and the permission cache is warmed).
+    client.assign_role(&admin, &locum, &Role::Ophthalmologist, &2000);
+    assert!(client.has_permission(&locum, &Permission::WriteRecord));
+    assert!(client.has_permission(&locum, &Permission::WriteRecord));
+
+    // After expiry, the role is absent in every check, even with a warm cache.
+    env.ledger().set_timestamp(2000);
+    assert_eq!(client.get_role(&locum), Role::None);
+    assert!(!client.has_permission(&locum, &Permission::WriteRecord));
+
+    // An expired assignment does not block a new one.
+    client.assign_role(&admin, &locum, &Role::Staff, &0);
+    assert_eq!(client.get_role(&locum), Role::Staff);
+}
