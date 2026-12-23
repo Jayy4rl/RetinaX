@@ -11,9 +11,11 @@
     "test": "node --test",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.js\"",
-    "format:check": "prettier --check \"**/*.js\""
+    "format:check": "prettier --check \"**/*.js\"",
+    "test:e2e": "playwright test --trace off"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "eslint": "9.11.1",
     "prettier": "3.3.3"
   }

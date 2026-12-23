@@ -49,3 +49,7 @@ package-lock.json
 # Local tooling
 .claude/
 .freebuff/
+
+# Playwright output
+website/test-results/
+website/playwright-report/
