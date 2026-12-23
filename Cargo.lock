@@ -2506,6 +2506,7 @@ dependencies = [
  "proptest",
  "soroban-sdk",
  "staking",
+ "vault",
  "vision_records",
 ]
 

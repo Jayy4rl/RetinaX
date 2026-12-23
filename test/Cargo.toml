@@ -22,6 +22,7 @@ identity = { path = "../contracts/identity" }
 key_manager = { path = "../contracts/key_manager" }
 vision_records = { path = "../contracts/vision_records" }
 access_control = { path = "../contracts/access_control" }
+vault = { path = "../contracts/vault" }
 
 [[test]]
 name = "cross_contract_integration"
@@ -34,3 +35,7 @@ path = "tests/storage_collision_tests.rs"
 [[test]]
 name = "access_control_integration"
 path = "tests/access_control_integration.rs"
+
+[[test]]
+name = "recovery_e2e"
+path = "tests/recovery_e2e_test.rs"
